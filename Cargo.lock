@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "branchly"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "branchly-core",
  "glib",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "branchly-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "git2",
  "serde",
