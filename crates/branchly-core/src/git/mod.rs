@@ -9,6 +9,7 @@
 mod cli;
 mod convert;
 mod git2_repo;
+mod lines;
 mod progress;
 
 use std::path::Path;
@@ -20,9 +21,9 @@ pub use git2_repo::Git2Repository;
 pub use progress::parse_progress_line;
 
 use crate::domain::{
-    Blame, Branch, CommitDetail, CommitSummary, ConflictSide, FileDiff, FileHistoryEntry, HeadInfo,
-    HunkRef, MergeOptions, MergeOutcome, Progress, RefLabel, Remote, RepoState, ResetMode, Sha,
-    Stash, Tag, WorkingTreeStatus,
+    Blame, Branch, CommitDetail, CommitSummary, ConflictFile, ConflictSide, FileDiff,
+    FileHistoryEntry, HeadInfo, HunkRef, LineSelection, MergeOptions, MergeOutcome, Progress,
+    RefLabel, Remote, ReplayOutcome, RepoState, ResetMode, Sha, Stash, Tag, WorkingTreeStatus,
 };
 use crate::error::Result;
 
@@ -46,7 +47,7 @@ impl CommitRecord {
     }
 }
 
-/// What to do with a single hunk of a working-tree diff.
+/// What to do with a hunk, or some of its lines, of a working-tree diff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HunkAction {
     /// Copy the hunk from the working tree into the index.
@@ -129,6 +130,10 @@ pub trait GitRepository: Send {
     fn tags(&self) -> Result<Vec<Tag>>;
     fn stashes(&self) -> Result<Vec<Stash>>;
     fn remotes(&self) -> Result<Vec<Remote>>;
+    /// The branch `origin/HEAD` (or that of `remote`) points to, e.g. `origin/main`.
+    fn remote_default_branch(&self, remote: &str) -> Result<Option<String>>;
+    /// True when some remote-tracking branch of `remote` contains `sha`.
+    fn is_on_remote(&self, sha: &str, remote: &str) -> Result<bool>;
     /// The config value of `key`, if set.
     fn config_value(&self, key: &str) -> Result<Option<String>>;
 
@@ -137,6 +142,8 @@ pub trait GitRepository: Send {
     fn stage_paths(&self, paths: &[String]) -> Result<()>;
     fn unstage_paths(&self, paths: &[String]) -> Result<()>;
     fn apply_hunk(&self, path: &str, hunk: HunkRef, action: HunkAction) -> Result<()>;
+    /// Like [`apply_hunk`](Self::apply_hunk) for some lines of a hunk.
+    fn apply_lines(&self, path: &str, selection: &LineSelection, action: HunkAction) -> Result<()>;
     /// Reverts unstaged changes; untracked files are deleted.
     fn discard_paths(&self, paths: &[String]) -> Result<()>;
     fn resolve_conflict(&self, path: &str, side: ConflictSide) -> Result<()>;
@@ -147,11 +154,18 @@ pub trait GitRepository: Send {
     fn commit(&self, message: &str, amend: bool) -> Result<Sha>;
     fn reset(&self, target: &str, mode: ResetMode) -> Result<()>;
     /// Merges `rev` into the current branch.
-    fn merge(&self, rev: &str, options: MergeOptions) -> Result<MergeOutcome>;
+    fn merge(&self, rev: &str, options: &MergeOptions) -> Result<MergeOutcome>;
+    /// Applies the changes of `sha` on top of HEAD.
+    fn cherry_pick(&self, sha: &str) -> Result<ReplayOutcome>;
+    /// Commits the inverse of `sha` on top of HEAD.
+    fn revert(&self, sha: &str) -> Result<ReplayOutcome>;
+    /// Replays the current branch on top of `onto` (a full reference name).
+    fn rebase(&self, onto: &str) -> Result<ReplayOutcome>;
     /// Aborts the merge, rebase, cherry-pick… in progress.
     fn abort_operation(&self) -> Result<()>;
-    /// Concludes the merge, rebase, cherry-pick… in progress.
-    fn continue_operation(&self) -> Result<()>;
+    /// Concludes the merge, rebase, cherry-pick… in progress. Returns the new
+    /// conflicts when a rebase stops again at a later commit.
+    fn continue_operation(&self) -> Result<Vec<ConflictFile>>;
 
     // ----- References -------------------------------------------------------
 

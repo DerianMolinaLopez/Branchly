@@ -78,4 +78,32 @@ pub struct Remote {
     pub name: String,
     pub fetch_url: Option<String>,
     pub push_url: Option<String>,
+    /// The hosting service, when its web pages are known.
+    pub forge: Option<Forge>,
+}
+
+/// A hosting service whose URLs Branchly knows how to build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Forge {
+    GitHub,
+    GitLab,
+    Bitbucket,
+}
+
+/// A page of the hosting service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum WebPage {
+    /// A branch, by its short name (`main` or `origin/main`).
+    Branch {
+        name: String,
+    },
+    Commit {
+        sha: Sha,
+    },
+    /// The form to open a pull (or merge) request from a branch.
+    NewPullRequest {
+        branch: String,
+    },
 }

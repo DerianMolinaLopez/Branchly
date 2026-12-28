@@ -24,13 +24,19 @@ con Tauri 2 (Rust + WebView del sistema) y React.
   archivo, blame por línea y búsqueda por mensaje, autor o hash.
 - **Diffs**: vista unificada y lado a lado, resaltado de sintaxis, números de
   línea y navegación entre cambios.
-- **Staging**: preparar y quitar archivos **o bloques (hunks)**, descartar con
-  confirmación, editor de commit con resumen y descripción, y amend.
+- **Staging**: preparar, quitar y descartar archivos, bloques (hunks) **o
+  líneas sueltas**: haz clic en el número de línea, y Mayús + clic para un
+  rango. Ignorar archivos nuevos desde su menú.
+- **Commits**: editor con resumen y descripción, coautores y amend.
 - **Ramas**: crear, cambiar, renombrar, eliminar y fusionar, también
   **arrastrando una rama sobre otra**. Indicadores de commits por delante y por
-  detrás del remoto.
+  detrás del remoto, y limpieza de las que ya están fusionadas o se eliminaron
+  en el servidor.
+- **Editar el historial**: revertir un commit, copiarlo a la rama actual
+  (cherry-pick), rebase y fusión en un solo commit (squash).
 - **Remotos**: fetch, pull y push con progreso y notificaciones, y fetch
-  automático opcional.
+  automático opcional. Abrir una rama o un commit en GitHub, GitLab o
+  Bitbucket, y empezar un pull request, en tu navegador.
 - **Stash** (guardar con mensaje, aplicar, pop, eliminar) y **etiquetas**
   (crear, publicar, eliminar).
 - **Conflictos**: detección, lista de archivos, resolver con la versión actual

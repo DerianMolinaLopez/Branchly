@@ -1,4 +1,6 @@
-use branchly_core::domain::{ConflictSide, FileDiff, HunkRef, WorkingTreeStatus};
+use branchly_core::domain::{
+    ConflictFile, ConflictSide, FileDiff, HunkRef, IgnoreScope, LineSelection, WorkingTreeStatus,
+};
 use branchly_core::services::{ConflictService, StagingService};
 use tauri::State;
 
@@ -177,13 +179,78 @@ pub async fn abort_operation(state: State<'_, AppState>, repo_id: String) -> Cmd
         .await
 }
 
-/// Concludes the merge, rebase, cherry-pick… in progress.
+/// Concludes the merge, rebase, cherry-pick… in progress. Returns the next
+/// conflicts when a rebase stops again.
 #[tauri::command]
 #[specta::specta]
-pub async fn continue_operation(state: State<'_, AppState>, repo_id: String) -> CmdResult<()> {
+pub async fn continue_operation(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> CmdResult<Vec<ConflictFile>> {
     state
         .run(&repo_id, |ctx| {
             ConflictService::new(ctx).continue_operation()
+        })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn stage_lines(
+    state: State<'_, AppState>,
+    repo_id: String,
+    path: String,
+    selection: LineSelection,
+) -> CmdResult<()> {
+    state
+        .run(&repo_id, move |ctx| {
+            StagingService::new(ctx).stage_lines(&path, &selection)
+        })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn unstage_lines(
+    state: State<'_, AppState>,
+    repo_id: String,
+    path: String,
+    selection: LineSelection,
+) -> CmdResult<()> {
+    state
+        .run(&repo_id, move |ctx| {
+            StagingService::new(ctx).unstage_lines(&path, &selection)
+        })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn discard_lines(
+    state: State<'_, AppState>,
+    repo_id: String,
+    path: String,
+    selection: LineSelection,
+) -> CmdResult<()> {
+    state
+        .run(&repo_id, move |ctx| {
+            StagingService::new(ctx).discard_lines(&path, &selection)
+        })
+        .await
+}
+
+/// Adds an untracked file to `.gitignore`; returns the rule.
+#[tauri::command]
+#[specta::specta]
+pub async fn ignore_path(
+    state: State<'_, AppState>,
+    repo_id: String,
+    path: String,
+    scope: IgnoreScope,
+) -> CmdResult<String> {
+    state
+        .run(&repo_id, move |ctx| {
+            StagingService::new(ctx).ignore(&path, scope)
         })
         .await
 }

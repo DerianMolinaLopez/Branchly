@@ -1,5 +1,5 @@
 use super::{Context, validate_path};
-use crate::domain::ConflictSide;
+use crate::domain::{ConflictFile, ConflictSide};
 use crate::error::Result;
 
 /// Resolving conflicts and finishing or aborting the operation that caused
@@ -30,7 +30,8 @@ impl<'a> ConflictService<'a> {
         self.0.repo.abort_operation()
     }
 
-    pub fn continue_operation(&self) -> Result<()> {
+    /// Returns the next conflicts, or nothing when the operation finished.
+    pub fn continue_operation(&self) -> Result<Vec<ConflictFile>> {
         let _guard = self.0.session.write_guard();
         self.0.repo.continue_operation()
     }

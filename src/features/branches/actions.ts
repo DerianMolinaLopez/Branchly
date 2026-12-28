@@ -1,25 +1,34 @@
 import {
   branchesApi,
+  commitsApi,
   remotesApi,
   stashApi,
   type GitError,
+  type CommitSummary,
+  type MergeOptions,
   type MergeOutcome,
   type Mutation,
+  type ReplayOutcome,
 } from '@/api';
 import { confirm } from '@/features/dialogs/confirm';
-import { openDialog } from '@/features/dialogs/store';
+import { openDialog, type IntegrationStrategy } from '@/features/dialogs/store';
 import { runAction, runRemote } from '@/features/repo/actions';
 import { showChanges } from '@/features/repo/navigation';
 import { toast } from '@/ui/toast';
 
 /** Offers to stash local changes when a checkout would overwrite them. */
-function stashAndRetry(repoId: string, retry: () => Promise<unknown>) {
+function stashAndRetry(
+  repoId: string,
+  retry: () => Promise<unknown>,
+  before = 'cambiar de rama',
+  label = 'Stash y cambiar',
+) {
   return (error: GitError): boolean => {
     if (error.code !== 'WOULD_OVERWRITE_CHANGES') return false;
     toast.error('Tus cambios locales se sobrescribirían', {
-      description: 'Confirma, descarta o guarda los cambios en el stash antes de cambiar de rama.',
+      description: `Confirma, descarta o guarda los cambios en el stash antes de ${before}.`,
       action: {
-        label: 'Stash y cambiar',
+        label,
         onClick: () => {
           void runAction(repoId, () => stashApi.save(repoId, null, true), {
             success: null,
@@ -117,7 +126,9 @@ function mergeMessage(outcome: MergeOutcome, source: string): string | null {
     case 'fastForward':
       return `Fusión rápida (fast-forward) de «${source}»`;
     case 'merged':
-      return `«${source}» fusionada con un commit de merge`;
+      return outcome.commit.parents.length > 1
+        ? `«${source}» fusionada con un commit de merge`
+        : `Cambios de «${source}» reunidos en el commit ${outcome.commit.shortId}`;
     case 'conflicts':
       return null;
   }
@@ -127,11 +138,11 @@ function mergeMessage(outcome: MergeOutcome, source: string): string | null {
 export async function mergeIntoCurrent(
   repoId: string,
   source: string,
-  noFf = false,
+  options: MergeOptions = { noFf: false, squash: null },
 ): Promise<void> {
   const result = await runAction<Mutation<MergeOutcome>>(
     repoId,
-    () => branchesApi.merge(repoId, source, { noFf }),
+    () => branchesApi.merge(repoId, source, options),
     {
       success: (m) => mergeMessage(m.value, source),
       errorTitle: `No se pudo fusionar «${source}»`,
@@ -146,7 +157,82 @@ export async function mergeIntoCurrent(
 }
 
 /** Opens the merge dialog (used by drag and drop and menus). */
-export function requestMerge(repoId: string, source: string, target: string): void {
+export function requestMerge(
+  repoId: string,
+  source: string,
+  target: string,
+  strategy?: IntegrationStrategy,
+): void {
   if (source === target) return;
-  openDialog({ kind: 'merge', repoId, source, target });
+  openDialog({ kind: 'merge', repoId, source, target, strategy });
+}
+
+/** Runs a cherry-pick, revert or rebase, reporting conflicts. */
+async function replay(
+  repoId: string,
+  task: () => Promise<Mutation<ReplayOutcome>>,
+  copy: { done: string; upToDate: string; conflicts: string; error: string; before: string },
+): Promise<void> {
+  const result = await runAction(repoId, task, {
+    success: (m) =>
+      m.value.type === 'done' ? copy.done : m.value.type === 'upToDate' ? copy.upToDate : null,
+    errorTitle: copy.error,
+    onError: stashAndRetry(
+      repoId,
+      () => replay(repoId, task, copy),
+      copy.before,
+      'Stash y continuar',
+    ),
+  });
+  if (result?.value.type === 'conflicts') {
+    toast.error(copy.conflicts, {
+      description: `${result.value.files.length} archivo(s) necesitan resolución. Resuélvelos en el panel de cambios y pulsa «Continuar».`,
+    });
+    showChanges(repoId);
+  }
+}
+
+export function cherryPick(repoId: string, commit: CommitSummary, branch: string): Promise<void> {
+  return replay(repoId, () => commitsApi.cherryPick(repoId, commit.id), {
+    done: `${commit.shortId} aplicado en «${branch}»`,
+    upToDate: `«${branch}» ya tiene los cambios de ${commit.shortId}`,
+    conflicts: 'El cherry-pick tiene conflictos',
+    error: `No se pudo aplicar ${commit.shortId}`,
+    before: 'aplicar el commit',
+  });
+}
+
+export async function revertCommit(
+  repoId: string,
+  commit: CommitSummary,
+  branch: string,
+): Promise<void> {
+  const isMerge = commit.parents.length > 1;
+  const ok = await confirm({
+    title: `Revertir ${commit.shortId}`,
+    description: isMerge
+      ? `Se crea en «${branch}» un commit que anula todo lo que trajo esta fusión. El historial no se modifica.`
+      : `Se crea en «${branch}» un commit que anula los cambios de este. El historial no se modifica.`,
+    confirmLabel: 'Revertir',
+    tone: 'default',
+  });
+  if (!ok) return;
+  await replay(repoId, () => commitsApi.revert(repoId, commit.id), {
+    done: `${commit.shortId} revertido`,
+    upToDate: `Los cambios de ${commit.shortId} ya no están: no hay nada que revertir`,
+    conflicts: 'El revert tiene conflictos',
+    error: `No se pudo revertir ${commit.shortId}`,
+    before: 'revertir el commit',
+  });
+}
+
+/** Replays the current branch on top of `onto`. */
+export function rebaseOnto(repoId: string, branch: string, onto: string): Promise<void> {
+  return replay(repoId, () => branchesApi.rebase(repoId, onto), {
+    done: `«${branch}» está ahora sobre «${onto}»`,
+    upToDate: `«${branch}» ya estaba sobre «${onto}»`,
+    conflicts: 'El rebase tiene conflictos',
+    error: `No se pudo hacer rebase sobre «${onto}»`,
+    before: 'hacer rebase',
+  });
 }

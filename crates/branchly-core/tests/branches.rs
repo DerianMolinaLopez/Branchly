@@ -193,7 +193,15 @@ fn no_ff_merge_creates_a_merge_commit() {
     repo.git(&["checkout", "-q", "main"]);
 
     let merged = repo
-        .with(|ctx| BranchService::new(ctx).merge("feature", MergeOptions { no_ff: true }))
+        .with(|ctx| {
+            BranchService::new(ctx).merge(
+                "feature",
+                MergeOptions {
+                    no_ff: true,
+                    ..Default::default()
+                },
+            )
+        })
         .unwrap();
     let MergeOutcome::Merged { commit } = merged.value else {
         panic!("expected a merge commit, got {:?}", merged.value);

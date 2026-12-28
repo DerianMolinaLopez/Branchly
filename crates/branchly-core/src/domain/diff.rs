@@ -99,6 +99,24 @@ impl HunkRef {
     }
 }
 
+/// A line of a hunk picked by the user. The content travels with the position
+/// so that a stale view is detected before touching anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectedLine {
+    /// Position in [`Hunk::lines`].
+    pub index: u32,
+    pub content: String,
+}
+
+/// Some changed lines of one hunk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LineSelection {
+    pub hunk: HunkRef,
+    pub lines: Vec<SelectedLine>,
+}
+
 /// The diff of one file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

@@ -4,6 +4,8 @@ export interface CommitDraft {
   summary: string;
   description: string;
   amend: boolean;
+  /** Written as `Name <email>`. */
+  coAuthors: string[];
 }
 
 interface DraftsState {
@@ -12,7 +14,12 @@ interface DraftsState {
   clear: (repoId: string) => void;
 }
 
-export const EMPTY_DRAFT: CommitDraft = { summary: '', description: '', amend: false };
+export const EMPTY_DRAFT: CommitDraft = {
+  summary: '',
+  description: '',
+  amend: false,
+  coAuthors: [],
+};
 
 /** Commit messages being written, kept per repository while switching tabs. */
 export const useDrafts = create<DraftsState>()((set) => ({

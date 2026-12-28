@@ -1,5 +1,9 @@
 import {
   Copy,
+  Combine,
+  ExternalLink,
+  GitPullRequestArrow,
+  Layers2,
   GitBranchPlus,
   GitMerge,
   Pencil,
@@ -10,6 +14,7 @@ import {
 import { copyText } from '@/lib/clipboard';
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { openDialog } from '@/features/dialogs/store';
+import { openWebPage, pullRequestName, useForge } from '@/features/repo/web';
 import { remoteActions } from '@/features/repo/actions';
 import { ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } from '@/ui';
 import {
@@ -18,6 +23,7 @@ import {
   deleteBranch,
   deleteRemoteBranch,
   mergeIntoCurrent,
+  requestMerge,
 } from './actions';
 
 export interface BranchTarget {
@@ -39,6 +45,7 @@ export function BranchMenuItems({
   /** Name of the checked-out branch, if any. */
   current: string | null;
 }) {
+  const forge = useForge(repoId);
   const canMerge = current !== null && !branch.isHead && branch.name !== current;
   return (
     <>
@@ -61,6 +68,26 @@ export function BranchMenuItems({
           onSelect={() => void mergeIntoCurrent(repoId, branch.name)}
         >
           Fusionar en «{current}»
+        </ContextMenuItem>
+      )}
+      {canMerge && (
+        <ContextMenuItem
+          icon={<Combine />}
+          onSelect={() => {
+            requestMerge(repoId, branch.name, current, 'squash');
+          }}
+        >
+          Fusionar en un solo commit (squash)…
+        </ContextMenuItem>
+      )}
+      {canMerge && (
+        <ContextMenuItem
+          icon={<Layers2 />}
+          onSelect={() => {
+            requestMerge(repoId, current, branch.name, 'rebase');
+          }}
+        >
+          Rebase de «{current}» sobre esta rama…
         </ContextMenuItem>
       )}
       {branch.isHead && (
@@ -97,6 +124,27 @@ export function BranchMenuItems({
       <ContextMenuItem icon={<Copy />} onSelect={() => void copyText(branch.name)}>
         Copiar nombre
       </ContextMenuItem>
+      {forge && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            icon={<ExternalLink />}
+            onSelect={() => {
+              openWebPage(repoId, { type: 'branch', name: branch.name });
+            }}
+          >
+            Ver en {forge}
+          </ContextMenuItem>
+          <ContextMenuItem
+            icon={<GitPullRequestArrow />}
+            onSelect={() => {
+              openWebPage(repoId, { type: 'newPullRequest', branch: branch.name });
+            }}
+          >
+            Crear {pullRequestName(forge)}…
+          </ContextMenuItem>
+        </>
+      )}
       <ContextMenuSeparator />
       {branch.remote ? (
         <ContextMenuItem

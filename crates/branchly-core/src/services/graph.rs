@@ -1,9 +1,11 @@
 use super::Context;
-use crate::domain::{GraphInfo, GraphRow, SearchField};
+use crate::domain::{Author, GraphInfo, GraphRow, SearchField};
 use crate::error::{Error, Result};
 
 /// Maximum number of rows returned by a single page request.
 pub const MAX_PAGE: u32 = 2_000;
+/// Maximum number of authors returned.
+pub const MAX_AUTHORS: usize = 1_000;
 /// Maximum number of search hits returned.
 pub const MAX_SEARCH_RESULTS: usize = 5_000;
 
@@ -34,6 +36,11 @@ impl<'a> GraphService<'a> {
             return Err(Error::StaleGraph);
         }
         Ok(graph.rows(offset, limit))
+    }
+
+    /// People to suggest as co-authors.
+    pub fn authors(&self) -> Result<Vec<Author>> {
+        Ok(self.0.session.graph(self.0.repo)?.authors(MAX_AUTHORS))
     }
 
     pub fn search(&self, query: &str, field: SearchField) -> Result<Vec<u32>> {

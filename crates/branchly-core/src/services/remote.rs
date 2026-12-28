@@ -1,7 +1,8 @@
-use super::{Context, validate_remote_name, validate_tag_name};
-use crate::domain::{PushOptions, Remote, RemoteOutcome};
+use super::{Context, validate_remote_name, validate_sha, validate_tag_name};
+use crate::domain::{PushOptions, Remote, RemoteOutcome, WebPage};
 use crate::error::{Error, Result};
 use crate::git::Operation;
+use crate::web::Site;
 
 /// Network operations. They run through the git CLI so the user's
 /// credentials, ssh-agent and credential helpers apply unchanged.
@@ -117,6 +118,77 @@ impl<'a> RemoteService<'a> {
         Ok(outcome(&output, "Etiqueta remota eliminada"))
     }
 
+    /// The address of `page` on the hosting service.
+    pub fn web_url(&self, page: &WebPage) -> Result<String> {
+        match page {
+            WebPage::Branch { name } => {
+                let (site, branch) = self.published_branch(name)?;
+                Ok(site.branch(&branch))
+            }
+            WebPage::NewPullRequest { branch } => {
+                let (site, branch) = self.published_branch(branch)?;
+                Ok(site.new_pull_request(&branch))
+            }
+            WebPage::Commit { sha } => {
+                validate_sha(sha)?;
+                let sha = self.0.repo.resolve_commit(sha)?;
+                let remotes = self.0.repo.remotes()?;
+                let mut known = false;
+                for remote in &remotes {
+                    let Some(site) = remote.fetch_url.as_deref().and_then(Site::parse) else {
+                        continue;
+                    };
+                    known = true;
+                    if self.0.repo.is_on_remote(&sha, &remote.name)? {
+                        return Ok(site.commit(&sha));
+                    }
+                }
+                Err(if known {
+                    Error::invalid("El commit todavía no está en el remoto: haz push primero")
+                } else {
+                    unknown_site()
+                })
+            }
+        }
+    }
+
+    /// The site and the name on the server of a local or remote branch.
+    fn published_branch(&self, name: &str) -> Result<(Site, String)> {
+        let branches = self.0.repo.branches()?;
+        let branch = branches
+            .iter()
+            .find(|b| b.name == name)
+            .ok_or_else(|| Error::NotFound(format!("la rama «{name}»")))?;
+        let remote_branch = if branch.is_remote {
+            Some(branch)
+        } else {
+            branches
+                .iter()
+                .find(|b| b.is_remote && Some(&b.name) == branch.upstream.as_ref())
+        };
+        let not_published = || {
+            Error::invalid(format!(
+                "«{name}» todavía no está en el remoto: haz push primero"
+            ))
+        };
+        let remote_branch = remote_branch.ok_or_else(not_published)?;
+        let remote = remote_branch.remote.as_deref().ok_or_else(not_published)?;
+        let on_server = remote_branch
+            .name
+            .strip_prefix(&format!("{remote}/"))
+            .ok_or_else(not_published)?;
+        let site = self
+            .0
+            .repo
+            .remotes()?
+            .into_iter()
+            .find(|r| r.name == remote)
+            .and_then(|r| r.fetch_url)
+            .and_then(|url| Site::parse(&url))
+            .ok_or_else(unknown_site)?;
+        Ok((site, on_server.to_owned()))
+    }
+
     fn default_remote(&self, requested: Option<&str>) -> Result<String> {
         let remotes = self.0.repo.remotes()?;
         if let Some(name) = requested {
@@ -137,6 +209,10 @@ impl<'a> RemoteService<'a> {
                 .ok_or_else(|| Error::invalid("Hay varios remotos: elige uno")),
         }
     }
+}
+
+fn unknown_site() -> Error {
+    Error::invalid("El remoto no es un servicio conocido (GitHub, GitLab o Bitbucket)")
 }
 
 /// Condenses git's output into a short notification message.

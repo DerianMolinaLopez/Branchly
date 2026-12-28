@@ -29,6 +29,7 @@ pub use stash::StashService;
 pub use tag::TagService;
 pub use undo::{CheckoutTarget, UndoAction, UndoService};
 
+use crate::domain::RepoState;
 use crate::error::{Error, Result};
 use crate::git::GitRepository;
 use crate::session::RepoSession;
@@ -43,6 +44,17 @@ pub struct Context<'a> {
 impl<'a> Context<'a> {
     pub fn new(session: &'a RepoSession, repo: &'a dyn GitRepository) -> Self {
         Self { session, repo }
+    }
+}
+
+/// Fails while a merge, rebase, cherry-pick… is waiting to be finished.
+pub(crate) fn expect_no_operation(repo: &dyn GitRepository) -> Result<()> {
+    if repo.state()? == RepoState::Clean {
+        Ok(())
+    } else {
+        Err(Error::invalid(
+            "Hay una operación en curso: termínala o abórtala primero",
+        ))
     }
 }
 

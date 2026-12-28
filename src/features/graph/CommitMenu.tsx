@@ -1,10 +1,21 @@
-import { Copy, GitBranchPlus, GitCommitVertical, RotateCcw, Tag, Text } from 'lucide-react';
+import {
+  Cherry,
+  Copy,
+  ExternalLink,
+  GitBranchPlus,
+  GitCommitVertical,
+  RotateCcw,
+  Tag,
+  Text,
+  Undo2,
+} from 'lucide-react';
 import { commitsApi, type CommitSummary, type ResetMode } from '@/api';
 import { copyText } from '@/lib/clipboard';
-import { checkoutCommit } from '@/features/branches/actions';
+import { checkoutCommit, cherryPick, revertCommit } from '@/features/branches/actions';
 import { confirm } from '@/features/dialogs/confirm';
 import { openDialog } from '@/features/dialogs/store';
 import { runAction } from '@/features/repo/actions';
+import { openWebPage, useForge } from '@/features/repo/web';
 import { ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuSub } from '@/ui';
 
 const RESET_COPY: Record<
@@ -59,6 +70,7 @@ export function CommitMenuItems({
   current: string | null;
   isHead: boolean;
 }) {
+  const forge = useForge(repoId);
   return (
     <>
       <ContextMenuLabel>
@@ -91,21 +103,36 @@ export function CommitMenuItems({
       >
         Crear etiqueta aquí…
       </ContextMenuItem>
-      {current && !isHead && (
+      {current && (
         <>
           <ContextMenuSeparator />
-          <ContextMenuSub icon={<RotateCcw />} label={`Reset de «${current}» aquí`}>
-            {(['soft', 'mixed', 'hard'] as const).map((mode) => (
-              <ContextMenuItem
-                key={mode}
-                danger={mode === 'hard'}
-                onSelect={() => void reset(repoId, commit, mode, current)}
-              >
-                {RESET_COPY[mode].label}
-              </ContextMenuItem>
-            ))}
-          </ContextMenuSub>
+          <ContextMenuItem
+            icon={<Cherry />}
+            disabled={isHead}
+            onSelect={() => void cherryPick(repoId, commit, current)}
+          >
+            Aplicar en «{current}» (cherry-pick)
+          </ContextMenuItem>
+          <ContextMenuItem
+            icon={<Undo2 />}
+            onSelect={() => void revertCommit(repoId, commit, current)}
+          >
+            Revertir en «{current}»…
+          </ContextMenuItem>
         </>
+      )}
+      {current && !isHead && (
+        <ContextMenuSub icon={<RotateCcw />} label={`Reset de «${current}» aquí`}>
+          {(['soft', 'mixed', 'hard'] as const).map((mode) => (
+            <ContextMenuItem
+              key={mode}
+              danger={mode === 'hard'}
+              onSelect={() => void reset(repoId, commit, mode, current)}
+            >
+              {RESET_COPY[mode].label}
+            </ContextMenuItem>
+          ))}
+        </ContextMenuSub>
       )}
       <ContextMenuSeparator />
       <ContextMenuItem icon={<Copy />} onSelect={() => void copyText(commit.id)}>
@@ -114,6 +141,16 @@ export function CommitMenuItems({
       <ContextMenuItem icon={<Text />} onSelect={() => void copyText(commit.summary)}>
         Copiar mensaje
       </ContextMenuItem>
+      {forge && (
+        <ContextMenuItem
+          icon={<ExternalLink />}
+          onSelect={() => {
+            openWebPage(repoId, { type: 'commit', sha: commit.id });
+          }}
+        >
+          Ver en {forge}
+        </ContextMenuItem>
+      )}
     </>
   );
 }

@@ -10,5 +10,6 @@ pub mod recent;
 pub mod services;
 pub mod session;
 pub mod watch;
+pub mod web;
 
 pub use error::{Error, ErrorCode, ErrorPayload, Result};

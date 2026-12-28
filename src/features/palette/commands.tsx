@@ -3,13 +3,16 @@ import {
   ArrowDownToLine,
   ArrowRightLeft,
   ArrowUpFromLine,
+  BrushCleaning,
   Columns2,
+  ExternalLink,
   FileDiff,
   FolderOpen,
   FolderPlus,
   GitBranch,
   GitBranchPlus,
   GitFork,
+  GitPullRequestArrow,
   Home,
   ListChecks,
   PackageOpen,
@@ -27,7 +30,8 @@ import { openDialog } from '@/features/dialogs/store';
 import { closeRepository, pickAndOpenRepository } from '@/features/home/openRepo';
 import { remoteActions, runAction, undoOperation } from '@/features/repo/actions';
 import { showChanges } from '@/features/repo/navigation';
-import { useBranches, useStashes } from '@/features/repo/queries';
+import { useBranches, useCurrentBranch, useStashes } from '@/features/repo/queries';
+import { openWebPage, pullRequestName, useForge } from '@/features/repo/web';
 import { useUndoStore } from '@/features/repo/undo';
 import { applyStash } from '@/features/sidebar/stashActions';
 import { FOCUS_COMMIT_EVENT } from '@/features/staging/CommitEditor';
@@ -64,6 +68,8 @@ export function useAppCommands(): AppCommand[] {
   const repoId = activeId ?? '';
   const branches = useBranches(repoId);
   const stashes = useStashes(repoId);
+  const current = useCurrentBranch(repoId);
+  const forge = useForge(repoId);
   const undo = useUndoStore((s) => (activeId ? s.last[activeId] : undefined));
 
   const commands: AppCommand[] = [
@@ -266,6 +272,16 @@ export function useAppCommands(): AppCommand[] {
       },
     },
     {
+      id: 'clean-branches',
+      title: 'Limpiar ramas…',
+      section: 'Ramas',
+      icon: <BrushCleaning />,
+      keywords: ['eliminar', 'borrar', 'fusionadas', 'prune'],
+      run: () => {
+        openDialog({ kind: 'cleanBranches', repoId: activeId });
+      },
+    },
+    {
       id: 'changes',
       title: 'Ir a los cambios',
       section: 'Cambios',
@@ -302,6 +318,31 @@ export function useAppCommands(): AppCommand[] {
       },
     },
   );
+
+  if (forge && current) {
+    commands.push(
+      {
+        id: 'web-branch',
+        title: `Ver «${current.name}» en ${forge}`,
+        section: 'Remotos',
+        icon: <ExternalLink />,
+        keywords: ['web', 'navegador'],
+        run: () => {
+          openWebPage(activeId, { type: 'branch', name: current.name });
+        },
+      },
+      {
+        id: 'web-pull-request',
+        title: `Crear ${pullRequestName(forge)} desde «${current.name}»…`,
+        section: 'Remotos',
+        icon: <GitPullRequestArrow />,
+        keywords: ['pr', 'web', 'navegador'],
+        run: () => {
+          openWebPage(activeId, { type: 'newPullRequest', branch: current.name });
+        },
+      },
+    );
+  }
 
   const lastStash = stashes.data?.[0];
   if (lastStash) {

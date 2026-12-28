@@ -2,6 +2,7 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
+  BrushCleaning,
   Check,
   ChevronRight,
   Cloud,
@@ -324,15 +325,25 @@ function LocalBranches({ repoId, filter }: { repoId: string; filter: string }) {
       loading={branches.isPending}
       empty={filter ? 'Sin coincidencias' : 'Sin ramas todavía'}
       actions={
-        <IconButton
-          size="sm"
-          label="Nueva rama"
-          shortcut={SHORTCUTS.newBranch}
-          icon={<Plus />}
-          onClick={() => {
-            openDialog({ kind: 'createBranch', repoId });
-          }}
-        />
+        <>
+          <IconButton
+            size="sm"
+            label="Limpiar ramas…"
+            icon={<BrushCleaning />}
+            onClick={() => {
+              openDialog({ kind: 'cleanBranches', repoId });
+            }}
+          />
+          <IconButton
+            size="sm"
+            label="Nueva rama"
+            shortcut={SHORTCUTS.newBranch}
+            icon={<Plus />}
+            onClick={() => {
+              openDialog({ kind: 'createBranch', repoId });
+            }}
+          />
+        </>
       }
     >
       {tree.map((node) => (

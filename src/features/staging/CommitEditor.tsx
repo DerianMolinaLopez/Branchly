@@ -8,6 +8,7 @@ import { runAction } from '@/features/repo/actions';
 import { useRepoActive } from '@/features/repo/context';
 import { EMPTY_DRAFT, useDrafts } from '@/stores/drafts';
 import { Button, Checkbox, Kbd, Textarea } from '@/ui';
+import { CoAuthors } from './CoAuthors';
 import { composeMessage, splitMessage, SUMMARY_SOFT_LIMIT } from './message';
 
 /** Event that asks the commit editor of a repository to take focus. */
@@ -120,6 +121,13 @@ export function CommitEditor({ repoId, status }: { repoId: string; status: Worki
         aria-label="Descripción del commit"
         className="min-h-16 rounded-t-none"
         rows={3}
+      />
+      <CoAuthors
+        repoId={repoId}
+        value={draft.coAuthors}
+        onChange={(coAuthors) => {
+          update(repoId, { coAuthors });
+        }}
       />
       <div className="mt-2 flex items-center justify-between gap-2">
         <Checkbox

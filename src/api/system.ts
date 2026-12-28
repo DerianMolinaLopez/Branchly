@@ -1,6 +1,6 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
-import { commands } from './bindings';
+import { commands, type WebPage } from './bindings';
 import { unwrap } from './client';
 
 export const systemApi = {
@@ -8,6 +8,7 @@ export const systemApi = {
   openInEditor: (repoId: string, path: string) => unwrap(commands.openInEditor(repoId, path)),
   reveal: (repoId: string, path: string | null) =>
     unwrap(commands.revealInFileManager(repoId, path)),
+  openWebPage: (repoId: string, page: WebPage) => unwrap(commands.openWebPage(repoId, page)),
   /** Native folder picker; resolves to null when cancelled. */
   pickFolder: async (title: string): Promise<string | null> => {
     const selected = await open({ directory: true, multiple: false, title });

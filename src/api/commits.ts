@@ -12,5 +12,7 @@ export const commitsApi = {
     unwrap(commands.createCommit(repoId, message, amend)),
   reset: (repoId: string, sha: string, mode: ResetMode) =>
     unwrap(commands.resetTo(repoId, sha, mode)),
+  cherryPick: (repoId: string, sha: string) => unwrap(commands.cherryPick(repoId, sha)),
+  revert: (repoId: string, sha: string) => unwrap(commands.revertCommit(repoId, sha)),
   undo: (repoId: string, handle: number) => unwrap(commands.undo(repoId, handle)),
 };

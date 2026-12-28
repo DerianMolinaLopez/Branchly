@@ -11,7 +11,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   commitsApi,
   keys,
@@ -37,9 +37,13 @@ import { useHighlighter } from './highlight';
 import {
   changeBlocks,
   expandTabs,
+  lineSelection,
   longestLine,
+  pickLine,
   splitRows,
   unifiedRows,
+  type PickedLines,
+  type PlacedLine,
   type SplitRow,
   type UnifiedRow,
 } from './rows';
@@ -49,6 +53,11 @@ const HUNK_HEIGHT = 30;
 const CHAR_WIDTH = 7.25;
 const GUTTER = 48;
 const SIGN = 20;
+
+/** Changes git can split by lines; the rest only make sense as a whole. */
+const SPLITTABLE = new Set<FileDiff['kind']>(['modified', 'added', 'untracked']);
+
+type OnPick = (hunk: number, index: number, range: boolean) => void;
 
 function useFileDiff(repoId: string, source: DiffSource) {
   return useQuery({
@@ -242,6 +251,24 @@ function DiffBody({
   const highlight = useHighlighter(languageFor(diff.path));
   const scrollRef = useRef<HTMLDivElement>(null);
   const [block, setBlock] = useState(-1);
+  // Positions only mean something for the diff they were picked on.
+  const [pick, setPick] = useState<{ diff: FileDiff; picked: PickedLines | null } | null>(null);
+  const picked = pick?.diff === diff ? pick.picked : null;
+  const onPick = useCallback<OnPick>(
+    (hunk, index, range) => {
+      setPick((previous) => ({
+        diff,
+        picked: pickLine(
+          diff,
+          previous?.diff === diff ? previous.picked : null,
+          hunk,
+          index,
+          range,
+        ),
+      }));
+    },
+    [diff],
+  );
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -270,6 +297,9 @@ function DiffBody({
   const minWidth =
     mode === 'unified' ? GUTTER * 2 + SIGN + longestLine(diff) * CHAR_WIDTH + 32 : undefined;
   const working = source.type === 'working' ? source : null;
+  const pickable = working !== null && SPLITTABLE.has(diff.kind) ? onPick : undefined;
+  const isPicked = (hunk: number, index: number | undefined) =>
+    index !== undefined && picked?.hunk === hunk && picked.lines.has(index);
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -317,11 +347,23 @@ function DiffBody({
                     hunk={row.hunk}
                     header={row.header}
                     working={working}
+                    picked={picked?.hunk === row.hunk ? picked : null}
                   />
                 ) : row.type === 'line' ? (
-                  <UnifiedLine line={row.line} highlight={highlight} />
+                  <UnifiedLine
+                    row={row}
+                    highlight={highlight}
+                    picked={isPicked(row.hunk, row.index)}
+                    onPick={pickable}
+                  />
                 ) : (
-                  <SplitPair row={row} highlight={highlight} />
+                  <SplitPair
+                    row={row}
+                    highlight={highlight}
+                    leftPicked={isPicked(row.hunk, row.left?.index)}
+                    rightPicked={isPicked(row.hunk, row.right?.index)}
+                    onPick={pickable}
+                  />
                 )}
               </div>
             );
@@ -343,12 +385,14 @@ function HunkHeader({
   hunk,
   header,
   working,
+  picked,
 }: {
   repoId: string;
   diff: FileDiff;
   hunk: number;
   header: string;
   working: { path: string; staged: boolean } | null;
+  picked: PickedLines | null;
 }) {
   const data = diff.hunks[hunk];
   const ref: HunkRef | null = data
@@ -367,7 +411,10 @@ function HunkHeader({
   return (
     <div className="sticky left-0 flex h-full items-center gap-2 border-y border-line bg-teal/40 px-3">
       <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg-muted">{header}</span>
-      {working && ref && (
+      {working && picked && (
+        <LineActions repoId={repoId} diff={diff} picked={picked} working={working} />
+      )}
+      {working && ref && !picked && (
         <span className="flex shrink-0 gap-1">
           {working.staged ? (
             <Button
@@ -430,6 +477,67 @@ function HunkHeader({
   );
 }
 
+/** Actions for the picked lines; they replace those of the whole hunk. */
+function LineActions({
+  repoId,
+  diff,
+  picked,
+  working,
+}: {
+  repoId: string;
+  diff: FileDiff;
+  picked: PickedLines;
+  working: { path: string; staged: boolean };
+}) {
+  const { path, staged } = working;
+  const count = picked.lines.size === 1 ? '1 línea' : `${picked.lines.size} líneas`;
+  const run = (action: 'stageLines' | 'unstageLines' | 'discardLines', errorTitle: string) => {
+    const selection = lineSelection(diff, picked);
+    if (selection)
+      void runAction(repoId, () => stagingApi[action](repoId, path, selection), { errorTitle });
+  };
+  if (staged) {
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={<Minus />}
+        onClick={() => run('unstageLines', 'No se pudieron quitar las líneas')}
+      >
+        Quitar {count}
+      </Button>
+    );
+  }
+  return (
+    <span className="flex shrink-0 gap-1">
+      <Button
+        size="sm"
+        variant="danger-ghost"
+        icon={<Undo2 />}
+        onClick={async () => {
+          const ok = await confirm({
+            title: `Descartar ${count}`,
+            description: 'Las líneas elegidas vuelven a su versión anterior.',
+            consequences: [`${count} con cambios en ${path}`],
+            confirmLabel: `Descartar ${count}`,
+          });
+          if (ok) run('discardLines', 'No se pudieron descartar las líneas');
+        }}
+      >
+        Descartar {count}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={<Plus />}
+        onClick={() => run('stageLines', 'No se pudieron preparar las líneas')}
+      >
+        Preparar {count}
+      </Button>
+    </span>
+  );
+}
+
 const lineTone = {
   added: {
     row: 'bg-diff-add-bg',
@@ -476,24 +584,77 @@ function Code({
   );
 }
 
-const UnifiedLine = memo(function UnifiedLine({
+/** Line numbers; in the working tree, clicking them picks the line. */
+function Gutter({
   line,
-  highlight,
+  picked,
+  onPick,
+  className,
+  children,
 }: {
   line: DiffLine;
-  highlight: ((code: string) => string) | null;
+  picked: boolean;
+  onPick?: (range: boolean) => void;
+  className?: string;
+  children: ReactNode;
 }) {
+  const base = cn('flex shrink-0 text-xs leading-5 select-none', className);
+  if (!onPick || line.kind === 'context') {
+    return <span className={cn(base, lineTone[line.kind].gutter)}>{children}</span>;
+  }
+  const number = line.newLine ?? line.oldLine ?? '';
+  return (
+    <button
+      type="button"
+      aria-pressed={picked}
+      aria-label={`Elegir la línea ${line.kind === 'added' ? 'añadida' : 'eliminada'} ${number}`}
+      title="Elegir la línea (Mayús + clic para un rango)"
+      onClick={(event) => {
+        onPick(event.shiftKey);
+      }}
+      className={cn(
+        base,
+        'cursor-pointer',
+        picked
+          ? 'bg-accent font-semibold text-accent-fg'
+          : cn(lineTone[line.kind].gutter, 'hover:bg-accent-soft hover:text-accent'),
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+const UnifiedLine = memo(function UnifiedLine({
+  row,
+  highlight,
+  picked,
+  onPick,
+}: {
+  row: Extract<UnifiedRow, { type: 'line' }>;
+  highlight: ((code: string) => string) | null;
+  picked: boolean;
+  onPick?: OnPick;
+}) {
+  const { line } = row;
   const tone = lineTone[line.kind];
+  const number = cn('w-12 pr-2 text-right', !picked && 'bg-canvas/40');
   return (
     <div className={cn('flex h-5 font-mono text-sm leading-5', tone.row)}>
-      <span className={cn('sticky left-0 flex shrink-0 select-none', tone.gutter)}>
-        <span className="w-12 bg-canvas/40 pr-2 text-right text-xs leading-5">
-          {line.oldLine ?? ''}
-        </span>
-        <span className="w-12 bg-canvas/40 pr-2 text-right text-xs leading-5">
-          {line.newLine ?? ''}
-        </span>
-      </span>
+      <Gutter
+        line={line}
+        picked={picked}
+        onPick={
+          onPick &&
+          ((range) => {
+            onPick(row.hunk, row.index, range);
+          })
+        }
+        className="sticky left-0"
+      >
+        <span className={number}>{line.oldLine ?? ''}</span>
+        <span className={number}>{line.newLine ?? ''}</span>
+      </Gutter>
       <span className={cn('w-5 shrink-0 text-center select-none', tone.sign)}>{tone.mark}</span>
       <Code line={line} highlight={highlight} />
     </div>
@@ -503,17 +664,36 @@ const UnifiedLine = memo(function UnifiedLine({
 const SplitPair = memo(function SplitPair({
   row,
   highlight,
+  leftPicked,
+  rightPicked,
+  onPick,
 }: {
-  row: Extract<SplitRow | UnifiedRow, { type: 'pair' }>;
+  row: Extract<SplitRow, { type: 'pair' }>;
   highlight: ((code: string) => string) | null;
+  leftPicked: boolean;
+  rightPicked: boolean;
+  onPick?: OnPick;
 }) {
+  const pick =
+    onPick &&
+    ((index: number, range: boolean) => {
+      onPick(row.hunk, index, range);
+    });
   return (
     <div className="grid min-h-5 grid-cols-2 font-mono text-sm leading-5">
-      <SplitSide line={row.left} number={row.left?.oldLine ?? null} highlight={highlight} />
       <SplitSide
-        line={row.right}
-        number={row.right?.newLine ?? null}
+        placed={row.left}
+        number={row.left?.line.oldLine ?? null}
         highlight={highlight}
+        picked={leftPicked}
+        onPick={pick}
+      />
+      <SplitSide
+        placed={row.right}
+        number={row.right?.line.newLine ?? null}
+        highlight={highlight}
+        picked={rightPicked}
+        onPick={pick}
         border
       />
     </div>
@@ -521,28 +701,39 @@ const SplitPair = memo(function SplitPair({
 });
 
 function SplitSide({
-  line,
+  placed,
   number,
   highlight,
+  picked,
+  onPick,
   border,
 }: {
-  line: DiffLine | null;
+  placed: PlacedLine | null;
   number: number | null;
   highlight: ((code: string) => string) | null;
+  picked: boolean;
+  onPick?: (index: number, range: boolean) => void;
   border?: boolean;
 }) {
-  if (!line) return <div className={cn('bg-canvas/60', border && 'border-l border-line')} />;
+  if (!placed) return <div className={cn('bg-canvas/60', border && 'border-l border-line')} />;
+  const { line, index } = placed;
   const tone = lineTone[line.kind];
   return (
     <div className={cn('flex min-w-0', tone.row, border && 'border-l border-line')}>
-      <span
-        className={cn(
-          'w-12 shrink-0 bg-canvas/40 pr-2 text-right text-xs leading-5 select-none',
-          tone.gutter,
-        )}
+      <Gutter
+        line={line}
+        picked={picked}
+        onPick={
+          onPick &&
+          ((range) => {
+            onPick(index, range);
+          })
+        }
       >
-        {number ?? ''}
-      </span>
+        <span className={cn('w-12 pr-2 text-right', !picked && 'bg-canvas/40')}>
+          {number ?? ''}
+        </span>
+      </Gutter>
       <span className={cn('w-5 shrink-0 text-center select-none', tone.sign)}>{tone.mark}</span>
       <Code line={line} highlight={highlight} wrap />
     </div>

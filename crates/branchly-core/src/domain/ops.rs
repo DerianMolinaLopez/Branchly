@@ -43,11 +43,73 @@ pub enum MergeOutcome {
 }
 
 /// Options for `merge`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MergeOptions {
     /// Always create a merge commit, even when a fast-forward is possible.
     pub no_ff: bool,
+    /// Bring the changes as one regular commit with this message instead of
+    /// merging the histories (`--squash`).
+    pub squash: Option<String>,
+}
+
+/// Outcome of replaying commits: cherry-pick, revert or rebase.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ReplayOutcome {
+    /// The changes were already there: nothing moved.
+    UpToDate,
+    Done {
+        head: Sha,
+    },
+    Conflicts {
+        files: Vec<ConflictFile>,
+    },
+}
+
+/// Why a branch is offered for clean-up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum StaleReason {
+    /// Every commit is already in the current or the default branch.
+    Merged,
+    /// Its remote branch was deleted, but it has commits found nowhere else
+    /// (typically after a squash merge on the server).
+    UpstreamGone,
+}
+
+/// A local branch that can probably be deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleBranch {
+    pub name: String,
+    pub target: Sha,
+    pub reason: StaleReason,
+    pub summary: String,
+    pub timestamp: i64,
+}
+
+/// A branch to delete, with the commit the user saw it pointing at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchDeletion {
+    pub name: String,
+    pub expected: Sha,
+}
+
+/// Result of deleting several branches; one failure does not stop the rest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupOutcome {
+    pub deleted: Vec<String>,
+    pub failed: Vec<CleanupFailure>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupFailure {
+    pub name: String,
+    pub message: String,
 }
 
 /// Options for `push`.

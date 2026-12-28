@@ -3,6 +3,14 @@ use specta::Type;
 
 use super::{FileChange, RefLabel, Sha};
 
+/// Someone who authored commits in the repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Author {
+    pub name: String,
+    pub email: String,
+}
+
 /// Author or committer identity together with the moment it was recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
