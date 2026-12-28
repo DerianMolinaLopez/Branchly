@@ -66,6 +66,10 @@ Windows).
   WebView2 en Windows. Son componentes del sistema operativo con su propia
   política de privacidad; Branchly no los controla. Su contenido es solo la
   interfaz local de la aplicación.
+- **Enlaces a GitHub, GitLab o Bitbucket.** «Ver en GitHub» y «Crear pull
+  request…» solo construyen una dirección a partir de la URL del remoto, sin
+  el usuario ni el token que pudiera contener, y la abren en tu navegador
+  cuando los pulsas. Branchly no se conecta a esos servicios ni usa tu cuenta.
 - **Hooks y configuración de Git.** Como se usa tu `git`, se aplican tus hooks,
   tu configuración y tu firma de commits, igual que desde la terminal.
 - **Modificaciones de terceros.** Esta garantía es sobre el código de este

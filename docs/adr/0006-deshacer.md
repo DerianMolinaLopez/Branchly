@@ -18,8 +18,10 @@ describe cómo revertirla **y el estado que espera encontrar**:
 |---|---|---|
 | Commit, amend, reset soft/mixed | `reset --soft` al HEAD anterior | HEAD sigue en el commit creado |
 | Merge / fast-forward | `reset --hard` al HEAD anterior | HEAD sin cambios y árbol limpio |
+| Cherry-pick, revert, rebase, squash | `reset --hard` al HEAD anterior | HEAD sin cambios y árbol limpio |
 | Crear rama o etiqueta | eliminar la referencia | sigue apuntando al mismo objeto y no es la rama actual |
 | Eliminar rama o etiqueta | recrear la referencia (y el upstream) | — |
+| Limpiar ramas | secuencia: recrear cada rama | — |
 | Renombrar rama | renombrar de vuelta | — |
 | Checkout | volver a la rama o commit anterior | HEAD no se movió |
 | Eliminar stash | `git stash store` del mismo commit | — |
@@ -30,7 +32,8 @@ recibe un `UndoHandle` (id y descripción) para el toast "Deshacer" y para
 Ctrl/Cmd+Z. Un handle antiguo o ya usado se rechaza.
 
 No se puede deshacer un reset `hard` (los cambios descartados no son
-recuperables) ni las operaciones de red.
+recuperables) ni las operaciones de red. Un cherry-pick, revert o rebase que se
+detiene por conflictos no se deshace: se aborta desde el panel de cambios.
 
 ## Consecuencias
 
