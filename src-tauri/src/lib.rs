@@ -36,6 +36,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             graph::get_graph_rows,
             graph::search_commits,
             graph::locate_commit,
+            graph::list_authors,
             // commits & history
             commit::get_commit_detail,
             commit::get_commit_file_diff,
@@ -45,6 +46,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commit::create_commit,
             commit::reset_to,
             commit::undo,
+            commit::cherry_pick,
+            commit::revert_commit,
             // staging & conflicts
             staging::get_status,
             staging::get_working_diff,
@@ -57,6 +60,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             staging::stage_hunk,
             staging::unstage_hunk,
             staging::discard_hunk,
+            staging::stage_lines,
+            staging::unstage_lines,
+            staging::discard_lines,
+            staging::ignore_path,
             staging::resolve_conflict,
             staging::mark_resolved,
             staging::abort_operation,
@@ -70,6 +77,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             branch::rename_branch,
             branch::delete_branch,
             branch::merge_branch,
+            branch::rebase_branch,
+            branch::list_stale_branches,
+            branch::delete_branches,
             // remotes
             remote::list_remotes,
             remote::fetch,
@@ -92,6 +102,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             system::get_git_version,
             system::open_in_editor,
             system::reveal_in_file_manager,
+            system::open_web_page,
         ])
         .events(collect_events![events::RepoChanged])
 }

@@ -31,6 +31,17 @@ impl WorkingTreeStatus {
     }
 }
 
+/// What to add to `.gitignore`, starting from an untracked file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IgnoreScope {
+    File,
+    /// The folder that contains the file.
+    Folder,
+    /// Every file with the same extension.
+    Extension,
+}
+
 /// Side of a conflict to keep when resolving a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

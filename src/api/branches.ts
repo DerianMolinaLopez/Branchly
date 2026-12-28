@@ -1,4 +1,4 @@
-import { commands, type MergeOptions } from './bindings';
+import { commands, type BranchDeletion, type MergeOptions } from './bindings';
 import { unwrap } from './client';
 
 export const branchesApi = {
@@ -15,4 +15,8 @@ export const branchesApi = {
     unwrap(commands.deleteBranch(repoId, name, force)),
   merge: (repoId: string, source: string, options: MergeOptions) =>
     unwrap(commands.mergeBranch(repoId, source, options)),
+  rebase: (repoId: string, onto: string) => unwrap(commands.rebaseBranch(repoId, onto)),
+  stale: (repoId: string) => unwrap(commands.listStaleBranches(repoId)),
+  removeMany: (repoId: string, branches: BranchDeletion[]) =>
+    unwrap(commands.deleteBranches(repoId, branches)),
 };

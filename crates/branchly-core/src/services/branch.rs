@@ -1,6 +1,24 @@
-use super::{CheckoutTarget, Context, UndoAction, validate_branch_name, validate_sha};
-use crate::domain::{Branch, MergeOptions, MergeOutcome, Mutation, short_sha};
+use super::{
+    CheckoutTarget, Context, UndoAction, expect_no_operation, validate_branch_name, validate_sha,
+};
+use crate::domain::{
+    Branch, BranchDeletion, CleanupFailure, CleanupOutcome, MergeOptions, MergeOutcome, Mutation,
+    ReplayOutcome, StaleBranch, StaleReason, short_sha,
+};
 use crate::error::{Error, Result};
+
+/// Long-lived branches, never offered for clean-up even when merged.
+const PERMANENT_BRANCHES: [&str; 9] = [
+    "main",
+    "master",
+    "trunk",
+    "dev",
+    "develop",
+    "development",
+    "staging",
+    "release",
+    "production",
+];
 
 pub struct BranchService<'a>(Context<'a>);
 
@@ -219,6 +237,13 @@ impl<'a> BranchService<'a> {
             .into_iter()
             .find(|b| b.name == source)
             .ok_or_else(|| Error::NotFound(format!("la rama «{source}»")))?;
+        if options
+            .squash
+            .as_deref()
+            .is_some_and(|m| m.trim().is_empty())
+        {
+            return Err(Error::invalid("El mensaje del commit no puede estar vacío"));
+        }
         let _guard = self.0.session.write_guard();
         let head = repo.head()?;
         let current = head
@@ -234,7 +259,7 @@ impl<'a> BranchService<'a> {
             .target
             .ok_or_else(|| Error::invalid("Haz el primer commit antes de fusionar"))?;
 
-        let outcome = repo.merge(&branch.name, options)?;
+        let outcome = repo.merge(&branch.name, &options)?;
         let undo = match &outcome {
             MergeOutcome::FastForward { head } => Some(head.clone()),
             MergeOutcome::Merged { commit } => Some(commit.id.clone()),
@@ -244,6 +269,164 @@ impl<'a> BranchService<'a> {
             label: format!("Fusionar «{source}» en «{current}»"),
             expected_head: new_head,
             restore: previous,
+        });
+        Ok(Mutation {
+            value: outcome,
+            undo: self.0.session.record_undo(undo),
+        })
+    }
+
+    /// Replays the commits of the current branch on top of `onto` (short name,
+    /// local or remote).
+    pub fn rebase(&self, onto: &str) -> Result<Mutation<ReplayOutcome>> {
+        let repo = self.0.repo;
+        let branch = repo
+            .branches()?
+            .into_iter()
+            .find(|b| b.name == onto)
+            .ok_or_else(|| Error::NotFound(format!("la rama «{onto}»")))?;
+        if !repo.has_identity() {
+            return Err(Error::IdentityMissing);
+        }
+        let _guard = self.0.session.write_guard();
+        expect_no_operation(repo)?;
+        let head = repo.head()?;
+        let current = head
+            .branch
+            .filter(|_| !head.detached)
+            .ok_or_else(|| Error::invalid("Cambia a una rama antes de hacer rebase"))?;
+        if branch.is_head {
+            return Err(Error::invalid(
+                "No se puede hacer rebase de una rama sobre sí misma",
+            ));
+        }
+        let previous = head
+            .target
+            .ok_or_else(|| Error::invalid("Haz el primer commit antes de hacer rebase"))?;
+
+        // Git would still rewrite the commits here to flatten any merge.
+        let outcome = if repo.is_ancestor(&branch.target, &previous)? {
+            ReplayOutcome::UpToDate
+        } else {
+            repo.rebase(&branch.full_name)?
+        };
+        let undo = match &outcome {
+            ReplayOutcome::Done { head } => Some(UndoAction::HardReset {
+                label: format!("Rebase de «{current}» sobre «{onto}»"),
+                expected_head: head.clone(),
+                restore: previous,
+            }),
+            ReplayOutcome::UpToDate | ReplayOutcome::Conflicts { .. } => None,
+        };
+        Ok(Mutation {
+            value: outcome,
+            undo: self.0.session.record_undo(undo),
+        })
+    }
+
+    /// Local branches that are probably no longer needed: already merged into
+    /// the current or the default branch, or deleted on the server.
+    pub fn stale(&self) -> Result<Vec<StaleBranch>> {
+        let repo = self.0.repo;
+        let branches = repo.branches()?;
+        let mut defaults: Vec<String> = Vec::new();
+        for remote in repo.remotes()? {
+            defaults.extend(repo.remote_default_branch(&remote.name)?);
+        }
+        let local_name = |remote_branch: &str| {
+            remote_branch
+                .split_once('/')
+                .map(|(_, name)| name.to_owned())
+        };
+        let mut permanent: Vec<String> = defaults.iter().filter_map(|d| local_name(d)).collect();
+        permanent.extend(PERMANENT_BRANCHES.map(str::to_owned));
+
+        // What counts as "already merged".
+        let mut bases: Vec<&str> = branches
+            .iter()
+            .filter(|b| {
+                b.is_head
+                    || defaults.contains(&b.name)
+                    || (!b.is_remote && matches!(b.name.as_str(), "main" | "master"))
+            })
+            .map(|b| b.target.as_str())
+            .collect();
+        bases.sort_unstable();
+        bases.dedup();
+
+        let mut stale = Vec::new();
+        for branch in &branches {
+            if branch.is_remote || branch.is_head || permanent.contains(&branch.name) {
+                continue;
+            }
+            let mut merged = false;
+            for base in &bases {
+                if repo.is_ancestor(&branch.target, base)? {
+                    merged = true;
+                    break;
+                }
+            }
+            let reason = match (merged, branch.upstream_gone) {
+                (true, _) => StaleReason::Merged,
+                (false, true) => StaleReason::UpstreamGone,
+                (false, false) => continue,
+            };
+            stale.push(StaleBranch {
+                name: branch.name.clone(),
+                target: branch.target.clone(),
+                reason,
+                summary: branch.summary.clone(),
+                timestamp: branch.timestamp,
+            });
+        }
+        Ok(stale)
+    }
+
+    /// Deletes several local branches at once, undoable as a whole. Each one
+    /// must still point at the commit the user saw.
+    pub fn delete_many(&self, deletions: &[BranchDeletion]) -> Result<Mutation<CleanupOutcome>> {
+        for deletion in deletions {
+            validate_branch_name(&deletion.name)?;
+        }
+        let repo = self.0.repo;
+        let _guard = self.0.session.write_guard();
+        let branches = repo.branches()?;
+        let mut outcome = CleanupOutcome {
+            deleted: Vec::new(),
+            failed: Vec::new(),
+        };
+        let mut steps = Vec::new();
+        for BranchDeletion { name, expected } in deletions {
+            let found = branches.iter().find(|b| !b.is_remote && b.name == *name);
+            let result = match found {
+                None => Err(Error::NotFound(format!("la rama «{name}»"))),
+                Some(b) if b.is_head => Err(Error::UnsafeOperation("Es la rama actual".to_owned())),
+                Some(b) if b.target != *expected => Err(Error::UnsafeOperation(
+                    "Tiene commits nuevos desde que se mostró la lista".to_owned(),
+                )),
+                Some(b) => repo
+                    .delete_branch(name)
+                    .map(|target| UndoAction::CreateRef {
+                        label: String::new(),
+                        full_name: b.full_name.clone(),
+                        target,
+                        upstream: b.upstream.clone(),
+                    }),
+            };
+            match result {
+                Ok(step) => {
+                    steps.push(step);
+                    outcome.deleted.push(name.clone());
+                }
+                Err(err) => outcome.failed.push(CleanupFailure {
+                    name: name.clone(),
+                    message: err.to_string(),
+                }),
+            }
+        }
+        let undo = (!steps.is_empty()).then(|| UndoAction::Sequence {
+            label: format!("Eliminar {} rama(s)", steps.len()),
+            steps,
         });
         Ok(Mutation {
             value: outcome,

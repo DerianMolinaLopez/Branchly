@@ -7,5 +7,6 @@ export const graphApi = {
     unwrap(commands.getGraphRows(repoId, fingerprint, offset, limit)),
   search: (repoId: string, query: string, field: SearchField) =>
     unwrap(commands.searchCommits(repoId, query, field)),
+  authors: (repoId: string) => unwrap(commands.listAuthors(repoId)),
   locate: (repoId: string, sha: string) => unwrap(commands.locateCommit(repoId, sha)),
 };

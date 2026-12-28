@@ -123,6 +123,17 @@ async locateCommit(repoId: string, sha: string) : Promise<Result<number | null, 
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * People to suggest as co-authors.
+ */
+async listAuthors(repoId: string) : Promise<Result<Author[], ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_authors", { repoId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getCommitDetail(repoId: string, sha: string) : Promise<Result<CommitDetail, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_commit_detail", { repoId, sha }) };
@@ -185,6 +196,22 @@ async resetTo(repoId: string, sha: string, mode: ResetMode) : Promise<Result<Mut
 async undo(repoId: string, handle: number) : Promise<Result<string, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("undo", { repoId, handle }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async cherryPick(repoId: string, sha: string) : Promise<Result<Mutation<ReplayOutcome>, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cherry_pick", { repoId, sha }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async revertCommit(repoId: string, sha: string) : Promise<Result<Mutation<ReplayOutcome>, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("revert_commit", { repoId, sha }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -278,6 +305,41 @@ async discardHunk(repoId: string, path: string, hunk: HunkRef) : Promise<Result<
     else return { status: "error", error: e  as any };
 }
 },
+async stageLines(repoId: string, path: string, selection: LineSelection) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("stage_lines", { repoId, path, selection }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async unstageLines(repoId: string, path: string, selection: LineSelection) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("unstage_lines", { repoId, path, selection }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async discardLines(repoId: string, path: string, selection: LineSelection) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("discard_lines", { repoId, path, selection }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Adds an untracked file to `.gitignore`; returns the rule.
+ */
+async ignorePath(repoId: string, path: string, scope: IgnoreScope) : Promise<Result<string, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("ignore_path", { repoId, path, scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async resolveConflict(repoId: string, path: string, side: ConflictSide) : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("resolve_conflict", { repoId, path, side }) };
@@ -306,9 +368,10 @@ async abortOperation(repoId: string) : Promise<Result<null, ErrorPayload>> {
 }
 },
 /**
- * Concludes the merge, rebase, cherry-pick… in progress.
+ * Concludes the merge, rebase, cherry-pick… in progress. Returns the next
+ * conflicts when a rebase stops again.
  */
-async continueOperation(repoId: string) : Promise<Result<null, ErrorPayload>> {
+async continueOperation(repoId: string) : Promise<Result<ConflictFile[], ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("continue_operation", { repoId }) };
 } catch (e) {
@@ -378,6 +441,36 @@ async deleteBranch(repoId: string, name: string, force: boolean) : Promise<Resul
 async mergeBranch(repoId: string, source: string, options: MergeOptions) : Promise<Result<Mutation<MergeOutcome>, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("merge_branch", { repoId, source, options }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Replays the current branch on top of `onto`.
+ */
+async rebaseBranch(repoId: string, onto: string) : Promise<Result<Mutation<ReplayOutcome>, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("rebase_branch", { repoId, onto }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Local branches that are probably no longer needed.
+ */
+async listStaleBranches(repoId: string) : Promise<Result<StaleBranch[], ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_stale_branches", { repoId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async deleteBranches(repoId: string, branches: BranchDeletion[]) : Promise<Result<Mutation<CleanupOutcome>, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_branches", { repoId, branches }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -535,6 +628,17 @@ async revealInFileManager(repoId: string, path: string | null) : Promise<Result<
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * Opens a page of the hosting service (GitHub, GitLab…) in the browser.
+ */
+async openWebPage(repoId: string, page: WebPage) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("open_web_page", { repoId, page }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -553,6 +657,10 @@ repoChanged: "repo-changed"
 
 /** user-defined types **/
 
+/**
+ * Someone who authored commits in the repository.
+ */
+export type Author = { name: string; email: string }
 /**
  * Blame information for a file at HEAD.
  */
@@ -582,6 +690,10 @@ upstream: string | null;
  */
 upstreamGone: boolean; ahead: number; behind: number; summary: string; timestamp: number }
 /**
+ * A branch to delete, with the commit the user saw it pointing at.
+ */
+export type BranchDeletion = { name: string; expected: string }
+/**
  * How a file changed between two snapshots.
  */
 export type ChangeKind = "added" | "deleted" | "modified" | "renamed" | "copied" | "typeChange" | "untracked" | "conflicted"
@@ -601,6 +713,11 @@ index: boolean;
  * HEAD, branches, tags, stashes or the operation state (merge…).
  */
 refs: boolean }
+export type CleanupFailure = { name: string; message: string }
+/**
+ * Result of deleting several branches; one failure does not stop the rest.
+ */
+export type CleanupOutcome = { deleted: string[]; failed: CleanupFailure[] }
 /**
  * Everything shown in the commit detail panel.
  */
@@ -682,6 +799,10 @@ export type FileHistoryEntry = { commit: CommitSummary; change: ChangeKind;
  */
 path: string }
 /**
+ * A hosting service whose URLs Branchly knows how to build.
+ */
+export type Forge = "gitHub" | "gitLab" | "bitbucket"
+/**
  * A line segment of the commit graph.
  * 
  * Every edge belongs to the row it ends in: it starts at the vertical centre
@@ -735,9 +856,25 @@ export type Hunk = { header: string; oldStart: number; oldLines: number; newStar
  */
 export type HunkRef = { index: number; oldStart: number; oldLines: number; newStart: number; newLines: number }
 /**
+ * What to add to `.gitignore`, starting from an untracked file.
+ */
+export type IgnoreScope = "file" | 
+/**
+ * The folder that contains the file.
+ */
+"folder" | 
+/**
+ * Every file with the same extension.
+ */
+"extension"
+/**
  * The kind of a single diff line.
  */
 export type LineKind = "context" | "added" | "deleted"
+/**
+ * Some changed lines of one hunk.
+ */
+export type LineSelection = { hunk: HunkRef; lines: SelectedLine[] }
 /**
  * Options for `merge`.
  */
@@ -745,7 +882,12 @@ export type MergeOptions = {
 /**
  * Always create a merge commit, even when a fast-forward is possible.
  */
-noFf: boolean }
+noFf: boolean; 
+/**
+ * Bring the changes as one regular commit with this message instead of
+ * merging the histories (`--squash`).
+ */
+squash: string | null }
 /**
  * Outcome of a merge (or of the merge step of a pull).
  */
@@ -817,7 +959,11 @@ isHead: boolean }
 /**
  * A configured remote.
  */
-export type Remote = { name: string; fetchUrl: string | null; pushUrl: string | null }
+export type Remote = { name: string; fetchUrl: string | null; pushUrl: string | null; 
+/**
+ * The hosting service, when its web pages are known.
+ */
+forge: Forge | null }
 /**
  * Summary of a network operation, shown in the result notification.
  */
@@ -830,6 +976,14 @@ message: string;
  * Set by `pull` when the merge/rebase step stopped on conflicts.
  */
 conflicts: ConflictFile[] }
+/**
+ * Outcome of replaying commits: cherry-pick, revert or rebase.
+ */
+export type ReplayOutcome = 
+/**
+ * The changes were already there: nothing moved.
+ */
+{ type: "upToDate" } | { type: "done"; head: string } | { type: "conflicts"; files: ConflictFile[] }
 /**
  * Something changed on disk in an open repository.
  */
@@ -863,6 +1017,15 @@ export type ResetMode =
  */
 export type SearchField = "all" | "message" | "author" | "hash"
 /**
+ * A line of a hunk picked by the user. The content travels with the position
+ * so that a stale view is detected before touching anything.
+ */
+export type SelectedLine = { 
+/**
+ * Position in [`Hunk::lines`].
+ */
+index: number; content: string }
+/**
  * Author or committer identity together with the moment it was recorded.
  */
 export type Signature = { name: string; email: string; 
@@ -874,6 +1037,23 @@ timestamp: number;
  * Offset from UTC in minutes.
  */
 offsetMinutes: number }
+/**
+ * A local branch that can probably be deleted.
+ */
+export type StaleBranch = { name: string; target: string; reason: StaleReason; summary: string; timestamp: number }
+/**
+ * Why a branch is offered for clean-up.
+ */
+export type StaleReason = 
+/**
+ * Every commit is already in the current or the default branch.
+ */
+"merged" | 
+/**
+ * Its remote branch was deleted, but it has commits found nowhere else
+ * (typically after a squash merge on the server).
+ */
+"upstreamGone"
 /**
  * A stash entry. `index` is its position in `stash@{n}`.
  */
@@ -894,6 +1074,18 @@ export type UndoHandle = { id: number;
  * Human readable description, e.g. "Commit a1b2c3d".
  */
 label: string }
+/**
+ * A page of the hosting service.
+ */
+export type WebPage = 
+/**
+ * A branch, by its short name (`main` or `origin/main`).
+ */
+{ type: "branch"; name: string } | { type: "commit"; sha: string } | 
+/**
+ * The form to open a pull (or merge) request from a branch.
+ */
+{ type: "newPullRequest"; branch: string }
 /**
  * The state of the index and the working tree.
  */

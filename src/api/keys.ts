@@ -16,11 +16,13 @@ export const keys = {
     ['repo', id, 'graph', 'rows', fingerprint, chunk] as const,
   search: (id: string, field: SearchField, query: string) =>
     ['repo', id, 'graph', 'search', field, query] as const,
+  authors: (id: string) => ['repo', id, 'graph', 'authors'] as const,
   status: (id: string) => ['repo', id, 'status'] as const,
   workingDiff: (id: string, path: string, staged: boolean) =>
     ['repo', id, 'status', 'diff', path, staged] as const,
   refs: (id: string) => ['repo', id, 'refs'] as const,
   branches: (id: string) => ['repo', id, 'refs', 'branches'] as const,
+  staleBranches: (id: string) => ['repo', id, 'refs', 'stale'] as const,
   tags: (id: string) => ['repo', id, 'refs', 'tags'] as const,
   stashes: (id: string) => ['repo', id, 'refs', 'stashes'] as const,
   remotes: (id: string) => ['repo', id, 'refs', 'remotes'] as const,

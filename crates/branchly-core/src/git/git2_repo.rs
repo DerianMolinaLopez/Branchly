@@ -15,14 +15,16 @@ use git2::{
 
 use super::cli::{CliOutput, GitCli};
 use super::convert::{self, commit_summary, delta_paths};
+use super::lines;
 use super::{CommitRecord, GitRepository, HunkAction, Operation};
 use crate::domain::{
     Blame, BlameHunk, Branch, ChangeKind, CommitDetail, CommitSummary, ConflictFile, ConflictSide,
-    DiffStats, FileChange, FileDiff, FileHistoryEntry, HeadInfo, HunkRef, MergeOptions,
-    MergeOutcome, RefKind, RefLabel, Remote, RepoState, ResetMode, Sha, Stash, Tag,
-    WorkingTreeStatus, short_sha,
+    DiffStats, FileChange, FileDiff, FileHistoryEntry, HeadInfo, HunkRef, LineKind, LineSelection,
+    MergeOptions, MergeOutcome, RefKind, RefLabel, Remote, ReplayOutcome, RepoState, ResetMode,
+    Sha, Stash, Tag, WorkingTreeStatus, short_sha,
 };
 use crate::error::{Error, Result};
+use crate::web;
 
 /// Maximum number of files listed in the detail of a single commit.
 const MAX_COMMIT_FILES: usize = 3_000;
@@ -121,8 +123,115 @@ impl Git2Repository {
         opts
     }
 
+    /// `git cherry-pick` or `git revert` of one commit. For merges, the changes
+    /// are those relative to the branch that received the merge.
+    fn replay_commit(&self, command: &str, sha: &str) -> Result<ReplayOutcome> {
+        let commit = self.find_commit(sha)?;
+        let id = commit.id().to_string();
+        let mut args = vec![command];
+        if command == "revert" {
+            args.push("--no-edit");
+        }
+        if commit.parent_count() > 1 {
+            args.extend(["-m", "1"]);
+        }
+        args.push(&id);
+        self.replay(&args)
+    }
+
+    /// Runs a command that replays commits. It either finishes, stops at a
+    /// conflict the user can resolve, or leaves everything as it was.
+    fn replay(&self, args: &[&str]) -> Result<ReplayOutcome> {
+        let before = self.head_oid()?;
+        let out = self.cli_output(args)?;
+        if out.success() {
+            let after = self.head_oid()?;
+            return Ok(match after {
+                Some(head) if after != before => ReplayOutcome::Done {
+                    head: head.to_string(),
+                },
+                _ => ReplayOutcome::UpToDate,
+            });
+        }
+        let files = self.conflicts()?;
+        if !files.is_empty() {
+            return Ok(ReplayOutcome::Conflicts { files });
+        }
+        let state = self.state()?;
+        let empty = self.status()?.staged.is_empty()
+            && (state == RepoState::CherryPicking
+                || (args.first() == Some(&"revert") && out.stdout.contains("nothing to commit")));
+        if state != RepoState::Clean {
+            self.abort_operation()?;
+        }
+        if empty {
+            return Ok(ReplayOutcome::UpToDate);
+        }
+        Err(classify_cli_error(Error::GitCommand {
+            command: args.first().copied().unwrap_or_default().to_owned(),
+            stderr: super::cli::clean_stderr(&out.stderr),
+            code: out.status.code(),
+        }))
+    }
+
+    /// Commits the changes of `rev` as a single commit. Git keeps no record of
+    /// a squash in progress, so on failure the index and files are put back.
+    fn squash_merge(&self, rev: &str, message: &str) -> Result<MergeOutcome> {
+        if !self.status()?.staged.is_empty() {
+            return Err(Error::WouldOverwriteChanges(
+                "hay cambios preparados que acabarían en el commit; confírmalos o guárdalos en el stash"
+                    .to_owned(),
+            ));
+        }
+        let out = self.cli_output(&["merge", "--squash", rev])?;
+        if !out.success() {
+            let files = self.conflicts()?;
+            if files.is_empty() {
+                return Err(classify_cli_error(Error::GitCommand {
+                    command: "merge --squash".to_owned(),
+                    stderr: super::cli::clean_stderr(&out.stderr),
+                    code: out.status.code(),
+                }));
+            }
+            self.undo_squash()?;
+            let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+            return Err(Error::UnsafeOperation(format!(
+                "Hay conflictos en {}. No se cambió nada: usa una fusión normal para resolverlos",
+                paths.join(", ")
+            )));
+        }
+        if self.status()?.staged.is_empty() {
+            self.remove_squash_message();
+            return Ok(MergeOutcome::UpToDate);
+        }
+        match self.commit(message, false) {
+            Ok(sha) => Ok(MergeOutcome::Merged {
+                commit: self.commit_summary(&sha)?,
+            }),
+            Err(err) => {
+                self.undo_squash()?;
+                Err(err)
+            }
+        }
+    }
+
+    /// Puts back HEAD's version of what a squash staged, keeping unrelated
+    /// local changes.
+    fn undo_squash(&self) -> Result<()> {
+        self.run_cli(&["reset", "--merge"])?;
+        self.remove_squash_message();
+        Ok(())
+    }
+
+    /// Without this, git would suggest the message for the next commit.
+    fn remove_squash_message(&self) {
+        let _ = std::fs::remove_file(self.repo.path().join("SQUASH_MSG"));
+    }
+
     fn conflicts(&self) -> Result<Vec<ConflictFile>> {
-        let index = self.repo.index()?;
+        let mut index = self.repo.index()?;
+        // The handle caches the index, and the git CLI may have rewritten it.
+        index.read(true)?;
         if !index.has_conflicts() {
             return Ok(Vec::new());
         }
@@ -770,9 +879,33 @@ impl GitRepository for Git2Repository {
                 name: name.to_owned(),
                 fetch_url: remote.url().ok().map(str::to_owned),
                 push_url: remote.pushurl().ok().flatten().map(str::to_owned),
+                forge: remote.url().ok().and_then(web::forge),
             });
         }
         Ok(remotes)
+    }
+
+    fn remote_default_branch(&self, remote: &str) -> Result<Option<String>> {
+        match self
+            .repo
+            .find_reference(&format!("refs/remotes/{remote}/HEAD"))
+        {
+            Ok(head) => Ok(head
+                .symbolic_target()
+                .ok()
+                .flatten()
+                .and_then(|t| t.strip_prefix("refs/remotes/"))
+                .map(str::to_owned)),
+            Err(err) if err.code() == GitErrorCode::NotFound => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    fn is_on_remote(&self, sha: &str, remote: &str) -> Result<bool> {
+        let contains = format!("--contains={sha}");
+        let refs = format!("refs/remotes/{remote}/");
+        self.run_cli(&["for-each-ref", "--count=1", &contains, &refs])
+            .map(|out| !out.trim().is_empty())
     }
 
     fn config_value(&self, key: &str) -> Result<Option<String>> {
@@ -883,6 +1016,110 @@ impl GitRepository for Git2Repository {
         Ok(())
     }
 
+    fn apply_lines(&self, path: &str, selection: &LineSelection, action: HunkAction) -> Result<()> {
+        // Always the diff the UI shows, so positions and contents match it.
+        let shown = self.working_file_diff(path, action == HunkAction::Unstage)?;
+        let hunk = shown
+            .hunks
+            .get(selection.hunk.index as usize)
+            .filter(|h| HunkRef::of(selection.hunk.index, h) == selection.hunk)
+            .ok_or(Error::StaleDiff)?;
+        let mut selected = vec![false; hunk.lines.len()];
+        for line in &selection.lines {
+            let index = line.index as usize;
+            match hunk.lines.get(index) {
+                Some(l) if l.kind != LineKind::Context && l.content == line.content => {
+                    selected[index] = true;
+                }
+                _ => return Err(Error::StaleDiff),
+            }
+        }
+        if !selected.contains(&true) {
+            return Err(Error::invalid("No se seleccionó ninguna línea"));
+        }
+        let new_file = matches!(shown.kind, ChangeKind::Added | ChangeKind::Untracked);
+        if !new_file && shown.kind != ChangeKind::Modified {
+            return Err(Error::invalid(
+                "En este archivo solo se puede actuar sobre el cambio completo",
+            ));
+        }
+        // Taking every line of a new file means the file itself, not an empty one.
+        if new_file && selected.iter().all(|s| *s) {
+            let paths = [path.to_owned()];
+            return match action {
+                HunkAction::Stage => self.stage_paths(&paths),
+                HunkAction::Unstage => self.unstage_paths(&paths),
+                HunkAction::Discard => self.discard_paths(&paths),
+            };
+        }
+
+        let mut index = self.repo.index()?;
+        let mut opts = Self::path_diff_options(path);
+        let raw_hunk = {
+            let diff = if action == HunkAction::Unstage {
+                let head_tree = self.head_tree()?;
+                self.repo
+                    .diff_tree_to_index(head_tree.as_ref(), Some(&index), Some(&mut opts))?
+            } else {
+                self.repo
+                    .diff_index_to_workdir(Some(&index), Some(&mut opts))?
+            };
+            let patch = Patch::from_diff(&diff, 0)?.ok_or(Error::StaleDiff)?;
+            lines::RawHunk::read(&patch, selection.hunk.index as usize)?
+        };
+
+        if action == HunkAction::Discard {
+            let full = self.workdir.join(path);
+            if !full.symlink_metadata()?.is_file() {
+                return Err(Error::invalid(
+                    "En este archivo solo se puede actuar sobre el cambio completo",
+                ));
+            }
+            let current = std::fs::read(&full)?;
+            std::fs::write(&full, raw_hunk.take_out(&current, &selected)?)?;
+            return Ok(());
+        }
+
+        let entry = match index.get_path(Path::new(path), 0) {
+            Some(entry) => Some(entry),
+            None => {
+                // Only to learn the mode; the whole content is replaced below
+                // and the index is not written until then.
+                index.add_path(Path::new(path))?;
+                None
+            }
+        };
+        let current = match &entry {
+            Some(entry) => self.repo.find_blob(entry.id)?.content().to_vec(),
+            None => Vec::new(),
+        };
+        let content = if action == HunkAction::Stage {
+            raw_hunk.bring_in(&current, &selected)?
+        } else {
+            raw_hunk.take_out(&current, &selected)?
+        };
+        let entry = entry
+            .or_else(|| index.get_path(Path::new(path), 0))
+            .ok_or(Error::StaleDiff)?;
+        // The cached file times describe the working tree, which no longer
+        // matches this entry: keeping them could hide the remaining changes.
+        let unset = git2::IndexTime::new(0, 0);
+        let entry = git2::IndexEntry {
+            ctime: unset,
+            mtime: unset,
+            dev: 0,
+            ino: 0,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            flags_extended: 0,
+            ..entry
+        };
+        index.add_frombuffer(&entry, &content)?;
+        index.write()?;
+        Ok(())
+    }
+
     fn discard_paths(&self, paths: &[String]) -> Result<()> {
         let index = self.repo.index()?;
         let mut tracked = Vec::new();
@@ -951,7 +1188,10 @@ impl GitRepository for Git2Repository {
         Ok(())
     }
 
-    fn merge(&self, rev: &str, options: MergeOptions) -> Result<MergeOutcome> {
+    fn merge(&self, rev: &str, options: &MergeOptions) -> Result<MergeOutcome> {
+        if let Some(message) = &options.squash {
+            return self.squash_merge(rev, message);
+        }
         let before = self.head_oid()?;
         let mut args = vec!["merge", "--no-edit"];
         if options.no_ff {
@@ -986,6 +1226,18 @@ impl GitRepository for Git2Repository {
         })
     }
 
+    fn cherry_pick(&self, sha: &str) -> Result<ReplayOutcome> {
+        self.replay_commit("cherry-pick", sha)
+    }
+
+    fn revert(&self, sha: &str) -> Result<ReplayOutcome> {
+        self.replay_commit("revert", sha)
+    }
+
+    fn rebase(&self, onto: &str) -> Result<ReplayOutcome> {
+        self.replay(&["rebase", onto])
+    }
+
     fn abort_operation(&self) -> Result<()> {
         let args: &[&str] = match self.state()? {
             RepoState::Clean => return Err(Error::invalid("No hay ninguna operación en curso")),
@@ -999,22 +1251,39 @@ impl GitRepository for Git2Repository {
         self.run_cli(args).map(|_| ())
     }
 
-    fn continue_operation(&self) -> Result<()> {
+    fn continue_operation(&self) -> Result<Vec<ConflictFile>> {
         let conflicts = self.conflicts()?.len();
         if conflicts > 0 {
             return Err(Error::UnresolvedConflicts(conflicts));
         }
-        let args: &[&str] = match self.state()? {
+        let state = self.state()?;
+        // Keeping the current side of every conflict leaves nothing to commit,
+        // which git reports as an error instead of moving on.
+        let empty = matches!(state, RepoState::CherryPicking | RepoState::Reverting)
+            && self.status()?.staged.is_empty();
+        let args: &[&str] = match state {
             RepoState::Clean | RepoState::Bisecting => {
                 return Err(Error::invalid("No hay ninguna operación que continuar"));
             }
             RepoState::Merging => &["commit", "--no-edit"],
             RepoState::Rebasing => &["rebase", "--continue"],
+            RepoState::CherryPicking if empty => &["cherry-pick", "--skip"],
             RepoState::CherryPicking => &["cherry-pick", "--continue"],
+            RepoState::Reverting if empty => &["revert", "--skip"],
             RepoState::Reverting => &["revert", "--continue"],
             RepoState::ApplyingMailbox => &["am", "--continue"],
         };
-        self.run_cli(args).map(|_| ())
+        match self.run_cli(args) {
+            Ok(_) => Ok(Vec::new()),
+            Err(err) => {
+                let files = self.conflicts()?;
+                if files.is_empty() {
+                    Err(err)
+                } else {
+                    Ok(files)
+                }
+            }
+        }
     }
 
     fn create_branch(&self, name: &str, target: &str) -> Result<()> {
@@ -1184,8 +1453,12 @@ impl GitRepository for Git2Repository {
         if self.repo.remotes()?.is_empty() {
             return Err(Error::invalid("No hay remotos configurados"));
         }
-        self.cli
-            .run_streaming(&self.workdir, ["fetch", "--all", "--progress"], op)
+        let mut args = vec!["fetch", "--all", "--progress"];
+        // Forget branches deleted on the server, unless the user decided.
+        if self.config_value("fetch.prune")?.is_none() {
+            args.push("--prune");
+        }
+        self.cli.run_streaming(&self.workdir, args, op)
     }
 
     fn pull(&self, op: &mut Operation<'_>) -> Result<String> {
@@ -1313,7 +1586,10 @@ fn classify_cli_error(err: Error) -> Error {
     match &err {
         Error::GitCommand { stderr, .. } => {
             let lower = stderr.to_lowercase();
-            if lower.contains("would be overwritten") {
+            if lower.contains("would be overwritten")
+                || lower.contains("cannot rebase: you have")
+                || lower.contains("your index contains uncommitted changes")
+            {
                 Error::WouldOverwriteChanges(stderr.clone())
             } else if lower.contains("please tell me who you are")
                 || lower.contains("unable to auto-detect email address")

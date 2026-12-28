@@ -18,8 +18,8 @@ use std::collections::HashMap;
 use git2::Oid;
 
 use crate::domain::{
-    CommitSummary, GraphEdge, GraphInfo, GraphRow, RefKind, RefLabel, SearchField, Signature,
-    short_sha,
+    Author, CommitSummary, GraphEdge, GraphInfo, GraphRow, RefKind, RefLabel, SearchField,
+    Signature, short_sha,
 };
 use crate::error::Result;
 use crate::git::{CommitRecord, GitRepository};
@@ -341,6 +341,28 @@ impl GraphCache {
 
     pub fn is_empty(&self) -> bool {
         self.records.is_empty()
+    }
+
+    /// Everyone who authored a commit, most active first. Names follow the
+    /// newest commit of each address.
+    pub fn authors(&self, limit: usize) -> Vec<Author> {
+        let mut found: HashMap<&str, (usize, &str)> = HashMap::new();
+        for record in &self.records {
+            found
+                .entry(&record.author_email)
+                .or_insert((0, &record.author_name))
+                .0 += 1;
+        }
+        let mut authors: Vec<_> = found.into_iter().collect();
+        authors.sort_by(|(a_mail, a), (b_mail, b)| b.0.cmp(&a.0).then(a_mail.cmp(b_mail)));
+        authors
+            .into_iter()
+            .take(limit)
+            .map(|(email, (_, name))| Author {
+                name: name.to_owned(),
+                email: email.to_owned(),
+            })
+            .collect()
     }
 
     pub fn info(&self) -> GraphInfo {

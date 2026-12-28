@@ -69,7 +69,7 @@ export function StagingPanel({ repoId }: { repoId: string }) {
         ) : (
           <>
             {data.conflicted.length > 0 && (
-              <ConflictSection repoId={repoId} files={data.conflicted} />
+              <ConflictSection repoId={repoId} files={data.conflicted} state={data.state} />
             )}
             <UnstagedSection repoId={repoId} files={data.unstaged} />
             <StagedSection repoId={repoId} files={data.staged} />
@@ -127,7 +127,11 @@ function OperationBanner({
           disabled={pending > 0}
           onClick={() =>
             void runAction(repoId, () => stagingApi.continueOperation(repoId), {
-              success: 'Operación completada',
+              success: (next) =>
+                next.length > 0
+                  ? `Commit resuelto. El siguiente también tiene conflictos en ${next.length} archivo(s)`
+                  : 'Operación completada',
+              errorTitle: 'No se pudo continuar',
             })
           }
         >
@@ -275,7 +279,12 @@ function UnstagedSection({ repoId, files }: { repoId: string; files: FileChange[
               Descartar cambios…
             </ContextMenuItem>
             <ContextMenuSeparator />
-            <FileMenuItems repoId={repoId} path={file.path} exists={file.kind !== 'deleted'} />
+            <FileMenuItems
+              repoId={repoId}
+              path={file.path}
+              exists={file.kind !== 'deleted'}
+              untracked={file.kind === 'untracked'}
+            />
           </ContextMenuContent>
         </ContextMenu>
       ))}
@@ -345,7 +354,29 @@ function StagedSection({ repoId, files }: { repoId: string; files: FileChange[] 
   );
 }
 
-function ConflictSection({ repoId, files }: { repoId: string; files: ConflictFile[] }) {
+/** What each side of a conflict is; in a rebase, git swaps them. */
+function sideHelp(state: RepoState) {
+  return state === 'rebasing'
+    ? {
+        ours: 'Mantener la versión de la rama sobre la que haces el rebase',
+        theirs: 'Mantener la versión de tu commit',
+      }
+    : {
+        ours: 'Mantener la versión de tu rama (HEAD)',
+        theirs: 'Mantener la versión que se está incorporando',
+      };
+}
+
+function ConflictSection({
+  repoId,
+  files,
+  state,
+}: {
+  repoId: string;
+  files: ConflictFile[];
+  state: RepoState;
+}) {
+  const help = sideHelp(state);
   const diff = useOpenDiff(repoId);
   const resolve = (file: ConflictFile, side: 'ours' | 'theirs') => {
     const missing = side === 'ours' ? !file.hasOurs : !file.hasTheirs;
@@ -370,13 +401,7 @@ function ConflictSection({ repoId, files }: { repoId: string; files: ConflictFil
             }}
           />
           <div className="flex flex-wrap gap-1 px-1 pt-1 pb-0.5">
-            <Tooltip
-              content={
-                file.hasOurs
-                  ? 'Mantener la versión de tu rama (HEAD)'
-                  : 'Tu rama eliminó el archivo'
-              }
-            >
+            <Tooltip content={file.hasOurs ? help.ours : 'La versión actual eliminó el archivo'}>
               <Button
                 size="sm"
                 variant="secondary"
@@ -388,11 +413,7 @@ function ConflictSection({ repoId, files }: { repoId: string; files: ConflictFil
               </Button>
             </Tooltip>
             <Tooltip
-              content={
-                file.hasTheirs
-                  ? 'Mantener la versión que se está fusionando'
-                  : 'La rama entrante eliminó el archivo'
-              }
+              content={file.hasTheirs ? help.theirs : 'La versión entrante eliminó el archivo'}
             >
               <Button
                 size="sm"

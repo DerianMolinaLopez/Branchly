@@ -1,12 +1,8 @@
 import { SettingsDialog } from '@/features/settings/SettingsDialog';
+import { CleanBranchesDialog } from '@/features/branches/CleanBranchesDialog';
 import { ConfirmDialog } from './ConfirmDialog';
-import {
-  CreateBranchDialog,
-  CreateTagDialog,
-  MergeDialog,
-  RenameBranchDialog,
-  StashDialog,
-} from './RefDialogs';
+import { MergeDialog } from './MergeDialog';
+import { CreateBranchDialog, CreateTagDialog, RenameBranchDialog, StashDialog } from './RefDialogs';
 import { CloneDialog, InitDialog } from './RepoDialogs';
 import { useDialogs } from './store';
 
@@ -24,6 +20,9 @@ export function DialogHost() {
       {current?.kind === 'createTag' && <CreateTagDialog request={current} onClose={close} />}
       {current?.kind === 'stash' && <StashDialog request={current} onClose={close} />}
       {current?.kind === 'merge' && <MergeDialog request={current} onClose={close} />}
+      {current?.kind === 'cleanBranches' && (
+        <CleanBranchesDialog repoId={current.repoId} onClose={close} />
+      )}
       <ConfirmDialog />
     </>
   );

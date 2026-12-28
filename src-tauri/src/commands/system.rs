@@ -1,4 +1,6 @@
+use branchly_core::domain::WebPage;
 use branchly_core::git::GitCli;
+use branchly_core::services::RemoteService;
 use branchly_core::{Error, ErrorPayload};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -48,6 +50,23 @@ pub fn reveal_in_file_manager(
     };
     app.opener()
         .reveal_item_in_dir(target)
+        .map_err(opener_error)
+}
+
+/// Opens a page of the hosting service (GitHub, GitLab…) in the browser.
+#[tauri::command]
+#[specta::specta]
+pub async fn open_web_page(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: String,
+    page: WebPage,
+) -> CmdResult<()> {
+    let url = state
+        .run(&repo_id, move |ctx| RemoteService::new(ctx).web_url(&page))
+        .await?;
+    app.opener()
+        .open_url(url, None::<&str>)
         .map_err(opener_error)
 }
 

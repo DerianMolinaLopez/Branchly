@@ -1,5 +1,6 @@
 use branchly_core::domain::{
-    Blame, CommitDetail, CommitSummary, FileDiff, FileHistoryEntry, Mutation, ResetMode,
+    Blame, CommitDetail, CommitSummary, FileDiff, FileHistoryEntry, Mutation, ReplayOutcome,
+    ResetMode,
 };
 use branchly_core::services::{CommitService, UndoService};
 use tauri::State;
@@ -107,5 +108,31 @@ pub async fn reset_to(
 pub async fn undo(state: State<'_, AppState>, repo_id: String, handle: u32) -> CmdResult<String> {
     state
         .run(&repo_id, move |ctx| UndoService::new(ctx).undo(handle))
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn cherry_pick(
+    state: State<'_, AppState>,
+    repo_id: String,
+    sha: String,
+) -> CmdResult<Mutation<ReplayOutcome>> {
+    state
+        .run(&repo_id, move |ctx| {
+            CommitService::new(ctx).cherry_pick(&sha)
+        })
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn revert_commit(
+    state: State<'_, AppState>,
+    repo_id: String,
+    sha: String,
+) -> CmdResult<Mutation<ReplayOutcome>> {
+    state
+        .run(&repo_id, move |ctx| CommitService::new(ctx).revert(&sha))
         .await
 }

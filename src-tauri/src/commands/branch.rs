@@ -1,4 +1,7 @@
-use branchly_core::domain::{Branch, MergeOptions, MergeOutcome, Mutation};
+use branchly_core::domain::{
+    Branch, BranchDeletion, CleanupOutcome, MergeOptions, MergeOutcome, Mutation, ReplayOutcome,
+    StaleBranch,
+};
 use branchly_core::services::BranchService;
 use tauri::State;
 
@@ -110,6 +113,45 @@ pub async fn merge_branch(
     state
         .run(&repo_id, move |ctx| {
             BranchService::new(ctx).merge(&source, options)
+        })
+        .await
+}
+
+/// Replays the current branch on top of `onto`.
+#[tauri::command]
+#[specta::specta]
+pub async fn rebase_branch(
+    state: State<'_, AppState>,
+    repo_id: String,
+    onto: String,
+) -> CmdResult<Mutation<ReplayOutcome>> {
+    state
+        .run(&repo_id, move |ctx| BranchService::new(ctx).rebase(&onto))
+        .await
+}
+
+/// Local branches that are probably no longer needed.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_stale_branches(
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> CmdResult<Vec<StaleBranch>> {
+    state
+        .run(&repo_id, move |ctx| BranchService::new(ctx).stale())
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_branches(
+    state: State<'_, AppState>,
+    repo_id: String,
+    branches: Vec<BranchDeletion>,
+) -> CmdResult<Mutation<CleanupOutcome>> {
+    state
+        .run(&repo_id, move |ctx| {
+            BranchService::new(ctx).delete_many(&branches)
         })
         .await
 }

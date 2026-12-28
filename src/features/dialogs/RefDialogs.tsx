@@ -1,15 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { branchesApi, stashApi, tagsApi } from '@/api';
-import { mergeIntoCurrent, checkoutBranch } from '@/features/branches/actions';
 import { runAction } from '@/features/repo/actions';
-import { useCurrentBranch, useStatus } from '@/features/repo/queries';
-import { Button, Checkbox, Dialog, Field, Input, Textarea } from '@/ui';
-import type { DialogRequest } from './store';
-
-type Props<K extends DialogRequest['kind']> = {
-  request: Extract<DialogRequest, { kind: K }>;
-  onClose: () => void;
-};
+import { useStatus } from '@/features/repo/queries';
+import { Checkbox, Dialog, Field, Input, Textarea } from '@/ui';
+import { DialogForm, Footer, type Props } from './form';
 
 /** Characters Git never accepts in ref names, flagged while typing. */
 const INVALID_REF = /(^[-./])|(\.\.)|[\s~^:?*[\\]|(@\{)|(\/$)|(\.lock$)|(\.$)/;
@@ -19,51 +13,6 @@ function refError(name: string, what: string): string | null {
   return INVALID_REF.test(name)
     ? `Nombre de ${what} no válido: sin espacios ni ~ ^ : ? * [ \\ y sin «..»`
     : null;
-}
-
-function DialogForm({
-  onSubmit,
-  children,
-}: {
-  onSubmit: () => Promise<void>;
-  children: (busy: boolean) => ReactNode;
-}) {
-  const [busy, setBusy] = useState(false);
-  const handle = async (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    setBusy(true);
-    try {
-      await onSubmit();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form id="dialog-form" onSubmit={(e) => void handle(e)} className="flex flex-col gap-4">
-      {children(busy)}
-    </form>
-  );
-}
-
-function Footer({
-  onClose,
-  label,
-  disabled,
-}: {
-  onClose: () => void;
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <>
-      <Button variant="ghost" onClick={onClose}>
-        Cancelar
-      </Button>
-      <Button type="submit" form="dialog-form" variant="primary" disabled={disabled}>
-        {label}
-      </Button>
-    </>
-  );
 }
 
 export function CreateBranchDialog({ request, onClose }: Props<'createBranch'>) {
@@ -307,62 +256,6 @@ export function StashDialog({ request, onClose }: Props<'stash'>) {
               description={newFiles > 0 ? `${newFiles} archivo(s) nuevo(s)` : undefined}
             />
             {nothing && <p className="text-sm text-fg-muted">No hay cambios que guardar.</p>}
-          </>
-        )}
-      </DialogForm>
-    </Dialog>
-  );
-}
-
-export function MergeDialog({ request, onClose }: Props<'merge'>) {
-  const current = useCurrentBranch(request.repoId);
-  const [noFf, setNoFf] = useState(false);
-  const needsCheckout = current?.name !== request.target;
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title="Fusionar ramas"
-      width="sm"
-      footer={
-        <Footer onClose={onClose} label={needsCheckout ? 'Cambiar y fusionar' : 'Fusionar'} />
-      }
-    >
-      <DialogForm
-        onSubmit={async () => {
-          onClose();
-          if (needsCheckout) {
-            const switched = await checkoutBranch(request.repoId, request.target);
-            if (!switched) return;
-          }
-          await mergeIntoCurrent(request.repoId, request.source, noFf);
-        }}
-      >
-        {() => (
-          <>
-            <p className="text-base text-fg-secondary">
-              Fusionar{' '}
-              <code className="rounded-chip bg-canvas px-1 font-mono text-sm text-accent">
-                {request.source}
-              </code>{' '}
-              en{' '}
-              <code className="rounded-chip bg-canvas px-1 font-mono text-sm text-fg">
-                {request.target}
-              </code>
-              .
-            </p>
-            {needsCheckout && (
-              <p className="text-sm text-fg-muted">
-                Primero se cambiará a «{request.target}», que no es la rama actual.
-              </p>
-            )}
-            <Checkbox
-              checked={noFf}
-              onCheckedChange={setNoFf}
-              label="Crear siempre un commit de merge (--no-ff)"
-            />
           </>
         )}
       </DialogForm>

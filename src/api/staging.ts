@@ -1,4 +1,10 @@
-import { commands, type ConflictSide, type HunkRef } from './bindings';
+import {
+  commands,
+  type ConflictSide,
+  type HunkRef,
+  type IgnoreScope,
+  type LineSelection,
+} from './bindings';
 import { unwrap } from './client';
 
 export const stagingApi = {
@@ -17,6 +23,14 @@ export const stagingApi = {
     unwrap(commands.unstageHunk(repoId, path, hunk)),
   discardHunk: (repoId: string, path: string, hunk: HunkRef) =>
     unwrap(commands.discardHunk(repoId, path, hunk)),
+  stageLines: (repoId: string, path: string, selection: LineSelection) =>
+    unwrap(commands.stageLines(repoId, path, selection)),
+  unstageLines: (repoId: string, path: string, selection: LineSelection) =>
+    unwrap(commands.unstageLines(repoId, path, selection)),
+  discardLines: (repoId: string, path: string, selection: LineSelection) =>
+    unwrap(commands.discardLines(repoId, path, selection)),
+  ignore: (repoId: string, path: string, scope: IgnoreScope) =>
+    unwrap(commands.ignorePath(repoId, path, scope)),
   resolveConflict: (repoId: string, path: string, side: ConflictSide) =>
     unwrap(commands.resolveConflict(repoId, path, side)),
   markResolved: (repoId: string, path: string) => unwrap(commands.markResolved(repoId, path)),

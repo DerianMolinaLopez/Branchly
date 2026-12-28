@@ -1,4 +1,4 @@
-use branchly_core::domain::{GraphInfo, GraphRow, SearchField};
+use branchly_core::domain::{Author, GraphInfo, GraphRow, SearchField};
 use branchly_core::services::GraphService;
 use tauri::State;
 
@@ -54,5 +54,14 @@ pub async fn locate_commit(
 ) -> CmdResult<Option<u32>> {
     state
         .run(&repo_id, move |ctx| GraphService::new(ctx).locate(&sha))
+        .await
+}
+
+/// People to suggest as co-authors.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_authors(state: State<'_, AppState>, repo_id: String) -> CmdResult<Vec<Author>> {
+    state
+        .run(&repo_id, move |ctx| GraphService::new(ctx).authors())
         .await
 }
