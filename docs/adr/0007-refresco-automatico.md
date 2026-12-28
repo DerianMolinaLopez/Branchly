@@ -12,6 +12,12 @@
   - `.git/index` → `index`;
   - `HEAD`, `refs/`, `packed-refs`, `MERGE_HEAD`, `rebase-*`… → `refs`;
   - objetos, logs, archivos `.lock` y rutas ignoradas → se descartan.
+- El debouncer se crea con `NoCache`, no con la caché recomendada de la
+  librería. Fuera de Linux esa caché recorre todo el árbol al abrir el
+  repositorio y abre cada archivo (también `node_modules` o `target`) para leer
+  su identificador, lo que hacía lenta la apertura en Windows. Solo sirve para
+  unir las dos mitades de un renombrado, y aquí cada ruta se clasifica por
+  separado.
 - Se emite un único evento `repoChanged { repoId, changes }` por ráfaga, y el
   frontend invalida solo las consultas afectadas: el estado para `workdir` e
   `index`, y la gráfica, ramas, historial y blame para `refs`.

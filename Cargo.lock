@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "branchly"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "branchly-core",
  "glib",
@@ -309,12 +309,13 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-specta",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "branchly-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "git2",
  "serde",
